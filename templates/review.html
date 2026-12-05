@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Review project xoxo</title>`
+</head>
+<body>
+    <h1>Review your project definistions</h1>
+
+    <d1>
+        {% for key, label in fields.items() %}
+            <dt><strong>{{ label }}</strong></dt>
+            <dd>{{ answers[key] }}</dd>
+
+        {% endfor %}
+    </d1>
+</body>
+</html>

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang ="en">
+<head>
+    <meta charset="utf-8">
+    <title>Database Design Assistant</title>
+</head>
+<body>
+    <h1>Project definition</h1>
+    
+    <form method= "post" action="{{url_for('review_project') }}">
+        {% for key, label in fields.items() %}
+        <p>
+            <label for ="{{ key  }}">{{ label }}</label><br>
+            <textarea id="{{ key }}" name= "{{ key }}" rows = "2" cols="55" required></textarea>
+        </p>
+        {% endfor %}
+
+        <button type="submit">Review project</button>
+
+    </form>
+
+</body>
+</html>
