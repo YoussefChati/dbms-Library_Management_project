@@ -22,6 +22,38 @@ def create_projects_table():
     finally:
         connection.close()
 
+def save_project(answers):
+    connection = sqlite3.connect(DATABASE_PATH)
+    try:
+        cursor = connection.execute(
+            """
+            INSERT INTO projects (
+                domain, primary_entity, constraint_rule, advanced_feature.
+                access_control, reporting, common_tasks
+                )
+                VALUES  (
+                    :domain, :primary_rntity, :constraint_rule, :advanced_feature,
+                    :access_control. :reporting, :common_tasks
+                )
+                """,
+                answers,
+        )
+        connection.commit()
+        return cursor.lastrowid
+    finally:
+        connection.close()
+
+def get_project(project_id):
+    connection = sqlite3.connect(DATABASE_PATH)
+    try:
+        connection.row_factory = sqlite3.Row
+        return connection.execute(
+            "SELECT * FROM  projects WHERE id = ?",
+            (project_id,),
+        ).fetchone()
+    finally:
+        connection.close()
+
 if __name__ == "__main__":
     create_projects_table()
     print(f"Projects table ready in {DATABASE_PATH}")    

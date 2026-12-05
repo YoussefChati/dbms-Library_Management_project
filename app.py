@@ -1,4 +1,5 @@
-from flask import Flask, render_template, request
+from flask import Flask, render_template, request, abort, redirect, url_for
+from database import get_project, save_project, create_projects_table
 
 app = Flask(__name__)
 
@@ -24,4 +25,27 @@ def review_project():
 
     return render_template("review.html", fields = PROJECT_FIELDS, answers = answers)
 
+@app.post("/projects")
+def create_project():
+    answers = {}
+    for key in PROJECT_FIELDS:
+        answers[key]= request.form.get(key, "").strip()
 
+    if not all(answers.values()):
+        abort(400, description ="Please complete all seven project fields.")
+
+    project_id = save_project(answers)
+    return redirect(url_for("view_project", project_id = project_id), code = 303)
+
+@app.get("/projects/<int:project_id>")
+def view_project(project_id):
+    project = get_project(project_id)
+    if project is None:
+        abort(404, description = f"Project with ID {project_id} not found")
+
+    return render_template(
+        "review.html",
+        fields = PROJECT_FIELDS,
+        answers = project,
+        project_id = project_id,
+    )
