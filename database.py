@@ -4,7 +4,7 @@ from pathlib import Path
 DATABASE_PATH = Path(__file__).with_name("projects.db")
 
 def create_projects_table():
-    connection = sqlite3.connect(DATABASE_PATH)
+    connection = get_connection
     try:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS projects (
@@ -22,8 +22,34 @@ def create_projects_table():
     finally:
         connection.close()
 
+def create_business_rules_table():
+    connection = get_connection()
+
+    try:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS business_rules (
+                project_id INTEGER NOT_NULL,
+                rule_id TEXT NOT NULL,
+                rule_type TEXT NOT NULL,
+                statement TEXT NOT NULL,
+                source TEXT NOT NULL,
+                source_detail TEXT NOT NULL,
+                affected_componenets TEXT NOT NULL,
+                rationale TEXT NOT NULL,
+                design_effect TEXT NOT NULL,
+                implementation TEXT NOT NULL,
+                
+                PRIMARY KEY (project_id, rule_code),
+                FOREIGN KEY (project_id) REFERENCES project(id)
+            )        
+        """)
+        connection.commit()
+    finally:
+        connection.close()
+
+
 def save_project(answers):
-    connection = sqlite3.connect(DATABASE_PATH)
+    connection = get_connection
     try:
         cursor = connection.execute(
             """
@@ -44,7 +70,7 @@ def save_project(answers):
         connection.close()
 
 def get_project(project_id):
-    connection = sqlite3.connect(DATABASE_PATH)
+    connection = get_connection
     try:
         connection.row_factory = sqlite3.Row
         return connection.execute(
@@ -55,7 +81,7 @@ def get_project(project_id):
         connection.close()
 
 def list_projects():
-    connection = sqlite3.connect(DATABASE_PATH)
+    connection = get_connection
     try:
         connection.row_factory = sqlite3.Row
         return connection.execute(
@@ -64,7 +90,12 @@ def list_projects():
     finally:
         connection.close()
 
+def get_connection():
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.execute("PRAGMA foreign_keys = ON")
+    return connection
 
 if __name__ == "__main__":
     create_projects_table()
+    create_business_rules_table()
     print(f"Projects table ready in {DATABASE_PATH}")    
