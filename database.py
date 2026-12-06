@@ -28,12 +28,12 @@ def save_project(answers):
         cursor = connection.execute(
             """
             INSERT INTO projects (
-                domain, primary_entity, constraint_rule, advanced_feature.
+                domain, primary_entity, constraint_rule, advanced_feature,
                 access_control, reporting, common_tasks
                 )
                 VALUES  (
-                    :domain, :primary_rntity, :constraint_rule, :advanced_feature,
-                    :access_control. :reporting, :common_tasks
+                    :domain, :primary_entity, :constraint_rule, :advanced_feature,
+                    :access_control, :reporting, :common_tasks
                 )
                 """,
                 answers,
