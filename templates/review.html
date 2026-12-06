@@ -5,7 +5,11 @@
     <title>Review project xoxo</title>`
 </head>
 <body>
-    <h1>Review your project definistions</h1>
+    {%if project_id is defined %}
+        <h1>Saved project #{{ project_id }}</h1>
+    {% else %}
+    `   <h1>Review your project definition></h1>
+    {% endif $}
 
     <d1>
         {% for key, label in fields.items() %}
@@ -14,5 +18,14 @@
 
         {% endfor %}
     </d1>
+    {% if project_id is not defined %}
+        <form method="post" action="{{ url_for('create_project') }}">
+            {% for key in fields %}
+                <input type="hidden" name="{{ key }}" value="{{ answers[key] }}">
+            {% endfor %}
+            <button type="submit">Save project</button>
+        </form>
+    {% endif %}
+
 </body>
 </html>
