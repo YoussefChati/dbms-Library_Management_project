@@ -11,13 +11,13 @@
     `   <h1>Review your project definition</h1>
     {% endif %}
 
-    <d1>
+    <dl>
         {% for key, label in fields.items() %}
             <dt><strong>{{ label }}</strong></dt>
             <dd>{{ answers[key] }}</dd>
 
         {% endfor %}
-    </d1>
+    </dl>
     {% if project_id is not defined %}
         <form method="post" action="{{ url_for('create_project') }}">
             {% for key in fields %}
