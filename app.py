@@ -15,7 +15,8 @@ PROJECT_FIELDS = {
 
 @app.get("/")
 def home():
-    return render_template("index.html", fields = PROJECT_FIELDS)
+    projects = list_projects()
+    return render_template("index.html", fields = PROJECT_FIELDS, projects = projects,)
 
 @app.post("/review")
 def review_project():

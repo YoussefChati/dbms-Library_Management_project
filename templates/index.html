@@ -20,8 +20,8 @@
     </form>
     <h2>Saved Projects</h2>
 
-    <u1>
-        {% for projects in projects %}
+    <ul>
+        {% for project in projects %}
             <li>
                 <a href="{{ url_for('view_project', project_id=project['id']) }}">
                     #{{ project['id'] }} - {{ project['domain'] }}
@@ -29,8 +29,8 @@
             </li>
         {% else %}
             <li>No Projects saved yet</li>
-        {% enndfor %}
-    </u1>
+        {% endfor %}
+    </ul>
 
 </body>
 </html>
