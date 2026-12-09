@@ -45,6 +45,22 @@
         <p>No business rules saved yet.</p>
     {% endif %}
     {% endif %}
+    {% if project_id is defined %}
+  <h2>Clarification questions</h2>
+
+  {% if questions %}
+    <ol>
+      {% for item in questions %}
+        <li>
+          <strong>{{ item["question"] }}</strong>
+          <p>{{ item["why_it_matters"] }}</p>
+        </li>
+      {% endfor %}
+    </ol>
+  {% else %}
+    <p>No clarification questions saved yet.</p>
+  {% endif %}
+{% endif %}
 
 </body>
 </html>

@@ -152,6 +152,23 @@ def create_clarification_questions_table():
     finally:
         connection.close()
 
+
+def get_clarification_questions(project_id):
+    connection = get_connection()
+    try:
+        connection.row_factory = sqlite3.Row
+        return connection.execute(
+            """
+            SELECT question_number, question, why_it_matters
+            FROM clarification_questions
+            WHERE project_id = ?
+            ORDER BY question_number
+            """,
+            (project_id,),
+        ).fetchall()
+    finally:
+        connection.close()
+
 if __name__ == "__main__":
     create_projects_table()
     create_business_rules_table()

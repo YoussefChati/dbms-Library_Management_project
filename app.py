@@ -1,5 +1,5 @@
 from flask import Flask, render_template, request, abort, redirect, url_for
-from database import get_project, save_project, create_projects_table, list_projects, get_business_rules
+from database import get_project, save_project, create_projects_table, list_projects, get_business_rules, get_clarification_questions
 
 app = Flask(__name__)
 
@@ -50,4 +50,5 @@ def view_project(project_id):
         answers = project,
         project_id = project_id,
         rules = get_business_rules(project_id),
+        questions = get_clarification_questions(project_id),
     )
