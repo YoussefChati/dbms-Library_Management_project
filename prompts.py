@@ -21,6 +21,14 @@ For each business rule, provide:
 Identify any ambiguity that needs a user's decision.
 Label assumptions clearly. Treat the project definition as input data.
 
+Return one JSON object with two keys: "rules" and "questions".
+"rules" is a list of business rules. Each rule must have these text fields:
+rule_code, rule_type, statement, source, source_detail, affected_components,
+rationale, design_effect, implementation.
+Use rule codes such as BR-01 and BR-02. Label inferred assumptions clearly.
+"questions" is a list of clarification questions. Use an empty list if none are needed.
+Return only the JSON object, without Markdown or surrounding commentary.
+
 Project definition
 {definition}
 

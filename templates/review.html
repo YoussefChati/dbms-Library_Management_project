@@ -27,5 +27,24 @@
         </form>
     {% endif %}
 
+    {% if project_id is defined %}
+    <h2>Business rules</h2>
+
+    {% if rules %}
+        <ul>
+            {% for rule in rules %}
+            <li>
+                <strong>
+                    {{ rule["rule_code"] }}
+                </strong>
+                {{ rule["statement"] }}
+            </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p>No business rules saved yet.</p>
+    {% endif %}
+    {% endif %}
+
 </body>
 </html>

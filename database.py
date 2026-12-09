@@ -4,7 +4,7 @@ from pathlib import Path
 DATABASE_PATH = Path(__file__).with_name("projects.db")
 
 def create_projects_table():
-    connection = get_connection
+    connection = get_connection()
     try:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS projects (
@@ -28,20 +28,20 @@ def create_business_rules_table():
     try:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS business_rules (
-                project_id INTEGER NOT_NULL,
-                rule_id TEXT NOT NULL,
+                project_id INTEGER NOT NULL,
+                rule_code TEXT NOT NULL,
                 rule_type TEXT NOT NULL,
                 statement TEXT NOT NULL,
                 source TEXT NOT NULL,
                 source_detail TEXT NOT NULL,
-                affected_componenets TEXT NOT NULL,
+                affected_components TEXT NOT NULL,
                 rationale TEXT NOT NULL,
                 design_effect TEXT NOT NULL,
                 implementation TEXT NOT NULL,
-                
+
                 PRIMARY KEY (project_id, rule_code),
-                FOREIGN KEY (project_id) REFERENCES project(id)
-            )        
+                FOREIGN KEY (project_id) REFERENCES projects(id)
+            )
         """)
         connection.commit()
     finally:
@@ -49,7 +49,7 @@ def create_business_rules_table():
 
 
 def save_project(answers):
-    connection = get_connection
+    connection = get_connection()
     try:
         cursor = connection.execute(
             """
@@ -70,7 +70,7 @@ def save_project(answers):
         connection.close()
 
 def get_project(project_id):
-    connection = get_connection
+    connection = get_connection()
     try:
         connection.row_factory = sqlite3.Row
         return connection.execute(
@@ -81,7 +81,7 @@ def get_project(project_id):
         connection.close()
 
 def list_projects():
-    connection = get_connection
+    connection = get_connection()
     try:
         connection.row_factory = sqlite3.Row
         return connection.execute(
@@ -94,6 +94,46 @@ def get_connection():
     connection = sqlite3.connect(DATABASE_PATH)
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
+
+def save_business_rules(projet_id, rules):
+    sql = """
+        INSERT INTO business_rules(
+            project_id, rule_code, rule_type, statement, source,
+            source_detail, affected_components, rationale,
+            design_effect, implementation)
+        VALUES(
+            :project_id, :rule_code, :rule_type, :statement, :source,
+            :source_detail, :affected_components, :rationale,
+            :design_effect, :implementation)
+        """
+    
+    connection = get_connection()
+    try:
+        with connection:
+            for rule in rules:
+                connection.execute(sql, {**rule, "project_id": projet_id})
+    finally:
+        connection.close()
+
+def get_business_rules(project_id):
+    connection = get_connection()
+    try:
+        connection.row_factory = sqlite3.Row
+        rows = connection.execute(
+            """
+            SELECT *
+            FROM business_rules
+            WHERE project_id = ?
+            ORDER BY rule_code
+            """,
+            (project_id,),
+        ).fetchall()
+
+        return [dict(row) for row in rows]
+    finally:
+        connection.close()
+    
+
 
 if __name__ == "__main__":
     create_projects_table()
