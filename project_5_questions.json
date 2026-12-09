@@ -1,0 +1,22 @@
+[
+  {
+    "question": "Should the system manage individual physical copies of books explicitly, or is borrowing tracked at the title level?",
+    "why_it_matters": "The no-double-borrow rule strongly implies copy-level tracking, but the project does not explicitly say so."
+  },
+  {
+    "question": "What exact fields should be stored for Members, Books, Authors, Borrowings, and Reservations?",
+    "why_it_matters": "The schema cannot be finalized without agreed attribute requirements."
+  },
+  {
+    "question": "How should reservation fulfillment time be defined exactly: reservation created to pickup/collection time, to allocation time, or to some other event?",
+    "why_it_matters": "The reporting calculation depends on the chosen business definition."
+  },
+  {
+    "question": "Should reservations be linked to a Book title or to a specific physical copy?",
+    "why_it_matters": "This affects reservation workflow, fulfillment logic, and schema design."
+  },
+  {
+    "question": "Are there additional role permissions beyond Admin full access and Volunteer read-only access?",
+    "why_it_matters": "The security model may need more roles or more granular object-level permissions."
+  }
+]

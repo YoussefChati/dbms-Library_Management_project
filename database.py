@@ -134,8 +134,26 @@ def get_business_rules(project_id):
         connection.close()
     
 
+def create_clarification_questions_table():
+    connection = get_connection()
+    try:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS clarification_questions (
+                project_id INTEGER NOT NULL,
+                question_number INTEGER NOT NULL,
+                question TEXT NOT NULL,
+                why_it_matters TEXT NOT NULL,
+                answer TEXT,
+                PRIMARY KEY (project_id, question_number),
+                FOREIGN KEY (project_id) REFERENCES projects(id)
+            )
+        """)
+        connection.commit()
+    finally:
+        connection.close()
 
 if __name__ == "__main__":
     create_projects_table()
     create_business_rules_table()
+    create_clarification_questions_table()
     print(f"Projects table ready in {DATABASE_PATH}")    
