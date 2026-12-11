@@ -54,6 +54,16 @@
         <li>
           <strong>{{ item["question"] }}</strong>
           <p>{{ item["why_it_matters"] }}</p>
+          <form method="post"
+      action="{{ url_for('answer_question', project_id=project_id,
+                         question_number=item['question_number']) }}">
+  <label for="answer-{{ item['question_number'] }}">Your answer</label><br>
+  <textarea id="answer-{{ item['question_number'] }}"
+            name="answer" rows="2" cols="55"
+            placeholder="Unanswered" required>{{ item['answer'] or '' }}</textarea>
+  <br>
+  <button type="submit">Save answer</button>
+</form>
         </li>
       {% endfor %}
     </ol>

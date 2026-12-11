@@ -1,5 +1,5 @@
 from flask import Flask, render_template, request, abort, redirect, url_for
-from database import get_project, save_project, create_projects_table, list_projects, get_business_rules, get_clarification_questions
+from database import get_project, save_project, create_projects_table, list_projects, get_business_rules, get_clarification_questions, save_clarification_answer
 
 app = Flask(__name__)
 
@@ -52,3 +52,14 @@ def view_project(project_id):
         rules = get_business_rules(project_id),
         questions = get_clarification_questions(project_id),
     )
+
+@app.post("/projects/<int:project_id>/questions/<int:question_number>/answer")
+def answer_question(project_id, question_number):
+    answer = request.form.get("answer", "").strip()
+    if not answer:
+        abort(400, description = "Please enter an answer.")
+
+    if save_clarification_answer(project_id, question_number, answer) == 0:
+        abort(400, description = "Question not found.")
+
+    return redirect(url_for("view_project", project_id=project_id), code = 303)

@@ -33,3 +33,14 @@ Project definition
 {definition}
 
 """
+
+
+def format_clarifications(questions):
+    lines = []
+    for item in questions:
+        number = item["question_number"]
+        question = item["question"]
+        answer = item["answer"] or "Unanswered"
+        lines.append(f"Q{number}: {question}\nAnswer: {answer}")
+
+    return "\n\n".join(lines)

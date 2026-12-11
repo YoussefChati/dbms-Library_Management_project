@@ -159,13 +159,29 @@ def get_clarification_questions(project_id):
         connection.row_factory = sqlite3.Row
         return connection.execute(
             """
-            SELECT question_number, question, why_it_matters
+            SELECT question_number, question, why_it_matters, answer
             FROM clarification_questions
             WHERE project_id = ?
             ORDER BY question_number
             """,
             (project_id,),
         ).fetchall()
+    finally:
+        connection.close()
+
+def save_clarification_answer(project_id, question_number, answer):
+    connection = get_connection()
+    try:
+        cursor = connection.execute(
+            """
+            UPDATE clarification_questions
+            SET answer = ?
+            WHERE project_id = ? AND question_number = ?
+            """,
+            (answer, project_id, question_number),
+        )
+        connection.commit()
+        return cursor.rowcount
     finally:
         connection.close()
 
