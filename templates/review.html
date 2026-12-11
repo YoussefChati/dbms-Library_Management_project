@@ -5,7 +5,7 @@
     <title>Review project xoxo</title>
 </head>
 <body>
-    {%if project_id is defined %}
+    {% if project_id is defined %}
         <h1>Saved project #{{ project_id }}</h1>
     {% else %}
         <h1>Review your project definition</h1>
@@ -15,9 +15,9 @@
         {% for key, label in fields.items() %}
             <dt><strong>{{ label }}</strong></dt>
             <dd>{{ answers[key] }}</dd>
-
         {% endfor %}
     </dl>
+
     {% if project_id is not defined %}
         <form method="post" action="{{ url_for('create_project') }}">
             {% for key in fields %}
@@ -25,52 +25,59 @@
             {% endfor %}
             <button type="submit">Save project</button>
         </form>
-    {% endif %}
-
-    {% if project_id is defined %}
-    <h2>Business rules</h2>
-
-    {% if rules %}
-        <ul>
-            {% for rule in rules %}
-            <li>
-                <strong>
-                    {{ rule["rule_code"] }}
-                </strong>
-                {{ rule["statement"] }}
-            </li>
-            {% endfor %}
-        </ul>
     {% else %}
-        <p>No business rules saved yet.</p>
-    {% endif %}
-    {% endif %}
-    {% if project_id is defined %}
-  <h2>Clarification questions</h2>
+        <h2>Business rules</h2>
 
-  {% if questions %}
-    <ol>
-      {% for item in questions %}
-        <li>
-          <strong>{{ item["question"] }}</strong>
-          <p>{{ item["why_it_matters"] }}</p>
-          <form method="post"
-      action="{{ url_for('answer_question', project_id=project_id,
-                         question_number=item['question_number']) }}">
-  <label for="answer-{{ item['question_number'] }}">Your answer</label><br>
-  <textarea id="answer-{{ item['question_number'] }}"
-            name="answer" rows="2" cols="55"
-            placeholder="Unanswered" required>{{ item['answer'] or '' }}</textarea>
-  <br>
-  <button type="submit">Save answer</button>
-</form>
-        </li>
-      {% endfor %}
-    </ol>
-  {% else %}
-    <p>No clarification questions saved yet.</p>
-  {% endif %}
-{% endif %}
+        {% if rules %}
+            <ul>
+                {% for rule in rules %}
+                    <li>
+                        <strong>{{ rule["rule_code"] }}</strong>
+                        {{ rule["statement"] }}
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p>No business rules saved yet.</p>
+        {% endif %}
 
+        <h2>Clarification questions</h2>
+
+        {% if questions %}
+            <ol>
+                {% for item in questions %}
+                    <li>
+                        <strong>{{ item["question"] }}</strong>
+                        <p>{{ item["why_it_matters"] }}</p>
+
+                        <form method="post"
+                              action="{{ url_for('answer_question',
+                                                 project_id=project_id,
+                                                 question_number=item['question_number']) }}">
+                            <label for="answer-{{ item['question_number'] }}">Your answer</label>
+                            <br>
+                            <textarea id="answer-{{ item['question_number'] }}"
+                                      name="answer"
+                                      rows="2"
+                                      cols="55"
+                                      placeholder="Unanswered"
+                                      required>{{ item['answer'] or '' }}</textarea>
+                            <br>
+                            <button type="submit">Save answer</button>
+                        </form>
+                    </li>
+                {% endfor %}
+            </ol>
+        {% else %}
+            <p>No clarification questions saved yet.</p>
+        {% endif %}
+
+        {% if rules %}
+            <form method="post"
+                  action="{{ url_for('refine_project_rules', project_id=project_id) }}">
+                <button type="submit">Refine rules</button>
+            </form>
+        {% endif %}
+    {% endif %}
 </body>
 </html>

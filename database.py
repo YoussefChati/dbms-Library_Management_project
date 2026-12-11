@@ -185,6 +185,31 @@ def save_clarification_answer(project_id, question_number, answer):
     finally:
         connection.close()
 
+def update_business_rules(project_id, rules):
+    sql = """
+        UPDATE business_rules
+        SET rule_type = :rule_type,
+            statement = :statement,
+            source = :source,
+            source_detail = :source_detail,
+            affected_components = :affected_components,
+            rationale = :rationale,
+            design_effect = :design_effect,
+            implementation = :implementation
+        WHERE project_id = :project_id AND rule_code = :rule_code
+    """
+    rows = [{**rule, "project_id": project_id} for rule in rules]
+
+    connection = get_connection()
+    try:
+        with connection:
+            cursor = connection.executemany(sql, rows)
+            if cursor.rowcount != len(rows):
+                raise ValueError("Some rule codes were missing from this project.")
+        return cursor.rowcount
+    finally:
+        connection.close()
+
 if __name__ == "__main__":
     create_projects_table()
     create_business_rules_table()
