@@ -157,6 +157,36 @@ def create_clarification_questions_table():
     finally:
         connection.close()
 
+def create_clarification_options_table():
+    connection = get_connection()
+
+    try:
+        with connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS clarification_options (
+                    project_id INTEGER NOT NULL,
+                    question_number INTEGER NOT NULL,
+                    option_number INTEGER NOT NULL,
+                    option_text TEXT NOT NULL,
+
+                    PRIMARY KEY (
+                        project_id,
+                        question_number,
+                        option_number
+                    ),
+
+                    FOREIGN KEY (project_id, question_number)
+                    REFERENCES clarification_questions(
+                        project_id,
+                        question_number
+                    )
+                    ON DELETE CASCADE,
+
+                    CHECK (option_number > 0)
+                )
+            """)
+    finally:
+        connection.close()
 
 def get_clarification_questions(project_id):
     connection = get_connection()
@@ -229,7 +259,7 @@ def update_business_rules(project_id, rules):
 
     finally:
         connection.close()
-        
+
 def save_initial_analysis(project_id, rules, questions):
     if not rules:
         raise ValueError("At least one business rule is required.")
@@ -281,4 +311,6 @@ if __name__ == "__main__":
     create_projects_table()
     create_business_rules_table()
     create_clarification_questions_table()
+    create_clarification_options_table()
+
     print(f"Projects table ready in {DATABASE_PATH}")    

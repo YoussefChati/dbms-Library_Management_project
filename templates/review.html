@@ -1,91 +1,193 @@
 <!doctype html>
 <html lang="en">
+
 <head>
     <meta charset="utf-8">
-    <title>Review project xoxo</title>
+    <title>Review Project — V2</title>
 </head>
+
 <body>
+
+    <!-- Project heading -->
     {% if project_id is defined %}
         <h1>Saved project #{{ project_id }}</h1>
     {% else %}
         <h1>Review your project definition</h1>
     {% endif %}
 
+    <!-- Project definition -->
     <dl>
         {% for key, label in fields.items() %}
-            <dt><strong>{{ label }}</strong></dt>
+            <dt>
+                <strong>{{ label }}</strong>
+            </dt>
             <dd>{{ answers[key] }}</dd>
         {% endfor %}
     </dl>
 
+    <!-- Unsaved project -->
     {% if project_id is not defined %}
+
         <form method="post" action="{{ url_for('create_project') }}">
+
             {% for key in fields %}
-                <input type="hidden" name="{{ key }}" value="{{ answers[key] }}">
+                <input
+                    type="hidden"
+                    name="{{ key }}"
+                    value="{{ answers[key] }}"
+                >
             {% endfor %}
+
             <button type="submit">Save project</button>
+
         </form>
+
     {% else %}
+
+        <!-- Business rules section -->
         <h2>Business rules</h2>
 
         {% if rules %}
-            <ul>
-                {% for rule in rules %}
-                    <li>
+
+            {% for rule in rules %}
+
+                <details>
+
+                    <summary>
                         <strong>{{ rule["rule_code"] }}</strong>
-                        {{ rule["statement"] }}
-                    </li>
-                {% endfor %}
-            </ul>
+                        — {{ rule["statement"] }}
+                    </summary>
+
+                    <dl>
+
+                        <dt><strong>Rule type</strong></dt>
+                        <dd>{{ rule["rule_type"] }}</dd>
+
+                        <dt><strong>Source</strong></dt>
+                        <dd>{{ rule["source"] }}</dd>
+
+                        <dt><strong>Source details</strong></dt>
+                        <dd>{{ rule["source_detail"] }}</dd>
+
+                        <dt><strong>Affected components</strong></dt>
+                        <dd>{{ rule["affected_components"] }}</dd>
+
+                        <dt><strong>Rationale</strong></dt>
+                        <dd>{{ rule["rationale"] }}</dd>
+
+                        <dt><strong>Design effect</strong></dt>
+                        <dd>{{ rule["design_effect"] }}</dd>
+
+                        <dt><strong>Proposed implementation</strong></dt>
+                        <dd>{{ rule["implementation"] }}</dd>
+
+                    </dl>
+
+                </details>
+
+                <br>
+
+            {% endfor %}
+
         {% else %}
-    <p>No business rules saved yet.</p>
 
-    {% if not questions %}
-        <form method="post"
-              action="{{ url_for('generate_project_rules',
-                                 project_id=project_id) }}">
-            <button type="submit">Generate initial rules</button>
-        </form>
-    {% endif %}
-{% endif %}
+            <p>No business rules saved yet.</p>
 
+            {% if not questions %}
+
+                <form method="post"
+                      action="{{ url_for('generate_project_rules',
+                                         project_id=project_id) }}">
+
+                    <button type="submit">
+                        Generate initial rules
+                    </button>
+
+                </form>
+
+            {% endif %}
+
+        {% endif %}
+
+        <!-- Clarification questions section -->
         <h2>Clarification questions</h2>
 
         {% if questions %}
+
             <ol>
+
                 {% for item in questions %}
+
                     <li>
+
                         <strong>{{ item["question"] }}</strong>
+
                         <p>{{ item["why_it_matters"] }}</p>
 
                         <form method="post"
                               action="{{ url_for('answer_question',
                                                  project_id=project_id,
                                                  question_number=item['question_number']) }}">
-                            <label for="answer-{{ item['question_number'] }}">Your answer</label>
+
+                            <label for="answer-{{ item['question_number'] }}">
+                                Your answer
+                            </label>
+
                             <br>
-                            <textarea id="answer-{{ item['question_number'] }}"
-                                      name="answer"
-                                      rows="2"
-                                      cols="55"
-                                      placeholder="Unanswered"
-                                      required>{{ item['answer'] or '' }}</textarea>
+
+                            <textarea
+                                id="answer-{{ item['question_number'] }}"
+                                name="answer"
+                                rows="3"
+                                cols="55"
+                                placeholder="Unanswered"
+                                required
+                            >{{ item["answer"] or "" }}</textarea>
+
                             <br>
-                            <button type="submit">Save answer</button>
+
+                            <button type="submit">
+                                Save answer
+                            </button>
+
                         </form>
+
+                        <br>
+
                     </li>
+
                 {% endfor %}
+
             </ol>
+
         {% else %}
+
             <p>No clarification questions saved yet.</p>
+
         {% endif %}
 
+        <!-- Refinement section -->
         {% if rules %}
+
             <form method="post"
-                  action="{{ url_for('refine_project_rules', project_id=project_id) }}">
-                <button type="submit">Refine rules</button>
+                  action="{{ url_for('refine_project_rules',
+                                     project_id=project_id) }}">
+
+                <button type="submit">
+                    Refine rules
+                </button>
+
             </form>
+
         {% endif %}
+
     {% endif %}
+
+    <br>
+
+    <!-- Navigation -->
+    <a href="{{ url_for('home') }}">Back to home</a>
+
 </body>
+
 </html>
