@@ -38,8 +38,16 @@
                 {% endfor %}
             </ul>
         {% else %}
-            <p>No business rules saved yet.</p>
-        {% endif %}
+    <p>No business rules saved yet.</p>
+
+    {% if not questions %}
+        <form method="post"
+              action="{{ url_for('generate_project_rules',
+                                 project_id=project_id) }}">
+            <button type="submit">Generate initial rules</button>
+        </form>
+    {% endif %}
+{% endif %}
 
         <h2>Clarification questions</h2>
 

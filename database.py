@@ -192,29 +192,44 @@ def save_clarification_answer(project_id, question_number, answer):
 
 def update_business_rules(project_id, rules):
     sql = """
-        UPDATE business_rules
-        SET rule_type = :rule_type,
-            statement = :statement,
-            source = :source,
-            source_detail = :source_detail,
-            affected_components = :affected_components,
-            rationale = :rationale,
-            design_effect = :design_effect,
-            implementation = :implementation
-        WHERE project_id = :project_id AND rule_code = :rule_code
+        INSERT INTO business_rules(
+            project_id, rule_code, rule_type, statement, source,
+            source_detail, affected_components, rationale,
+            design_effect, implementation
+        )
+        VALUES(
+            :project_id, :rule_code, :rule_type, :statement, :source,
+            :source_detail, :affected_components, :rationale,
+            :design_effect, :implementation
+        )
+        ON CONFLICT(project_id, rule_code)
+        DO UPDATE SET
+            rule_type = excluded.rule_type,
+            statement = excluded.statement,
+            source = excluded.source,
+            source_detail = excluded.source_detail,
+            affected_components = excluded.affected_components,
+            rationale = excluded.rationale,
+            design_effect = excluded.design_effect,
+            implementation = excluded.implementation
     """
+
     rows = [{**rule, "project_id": project_id} for rule in rules]
 
     connection = get_connection()
+
     try:
         with connection:
             cursor = connection.executemany(sql, rows)
+
             if cursor.rowcount != len(rows):
-                raise ValueError("Some rule codes were missing from this project.")
+                raise ValueError("Some rules could not be saved.")
+
         return cursor.rowcount
+
     finally:
         connection.close()
-
+        
 def save_initial_analysis(project_id, rules, questions):
     if not rules:
         raise ValueError("At least one business rule is required.")

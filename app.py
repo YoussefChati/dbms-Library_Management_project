@@ -1,8 +1,9 @@
 from flask import Flask, render_template, request, abort, redirect, url_for
-from database import get_project, save_project, create_projects_table, list_projects, get_business_rules, get_clarification_questions, save_clarification_answer, update_business_rules
+from database import get_project, save_project, create_projects_table, list_projects, get_business_rules, get_clarification_questions, save_clarification_answer, update_business_rules, save_initial_analysis
 import json
 from openai import OpenAI
-from prompts import build_rule_refinement_prompt
+from prompts import build_rule_refinement_prompt, build_business_rules_prompt
+import re
 
 app = Flask(__name__)
 
@@ -67,42 +68,200 @@ def view_project(project_id):
         questions = get_clarification_questions(project_id),
     )
 
-@app.post("/projects/<int:project_id>/refine")
-def refine_project_rules(project_id):
+@app.post("/projects/<int:project_id>/generate")
+def generate_project_rules(project_id):
     project = get_project(project_id)
+
     if project is None:
         abort(404)
 
+    rules = get_business_rules(project_id)
+    questions = get_clarification_questions(project_id)
+
+    if rules or questions:
+        abort(409, description="This project already has an analysis.")
+
+    prompt = build_business_rules_prompt(project, PROJECT_FIELDS)
+
+    result = request_rules(prompt)
+
+    if not isinstance(result, dict):
+        abort(422, description="Invalid AI response.")
+
+    generated_rules = result.get("rules")
+    generated_questions = result.get("questions")
+
+    if not isinstance(generated_rules, list) or not generated_rules:
+        abort(422, description="No valid business rules were generated.")
+
+    if not isinstance(generated_questions, list):
+        abort(422, description="Invalid clarification questions.")
+
+    required_fields = (
+        "rule_code",
+        "rule_type",
+        "statement",
+        "source",
+        "source_detail",
+        "affected_components",
+        "rationale",
+        "design_effect",
+        "implementation",
+    )
+
+    codes = set()
+
+    for rule in generated_rules:
+        if not isinstance(rule, dict):
+            abort(422, description="Invalid business rule.")
+
+        for field in required_fields:
+            if not isinstance(rule.get(field), str) or not rule[field].strip():
+                abort(422, description=f"Invalid rule field: {field}")
+
+        if rule["rule_code"] in codes:
+            abort(422, description="Duplicate rule codes.")
+
+        codes.add(rule["rule_code"])
+
+    for question in generated_questions:
+        if not isinstance(question, dict):
+            abort(422, description="Invalid clarification question.")
+
+        for field in ("question", "why_it_matters"):
+            if not isinstance(question.get(field), str) or not question[field].strip():
+                abort(422, description=f"Invalid question field: {field}")
+
+    try:
+        save_initial_analysis(project_id, generated_rules, generated_questions)
+    except ValueError as error:
+        abort(409, description=str(error))
+
+    return redirect(url_for("view_project", project_id=project_id), code=303)
+
+@app.post("/projects/<int:project_id>/refine")
+def refine_project_rules(project_id):
+
+    # Retrieve the project
+    project = get_project(project_id)
+
+    if project is None:
+        abort(404)
+
+    # Retrieve existing business rules and clarification questions
     rules = [
         dict(rule) for rule in get_business_rules(project_id)
         if rule["rule_code"] != "SAMPLE-01"
     ]
+
     questions = get_clarification_questions(project_id)
 
+    # Check that the project is ready for refinement
     if not rules:
         abort(400, description="Generate business rules for this project first.")
+
     if any(not (q["answer"] or "").strip() for q in questions):
         abort(400, description="Save an answer to each clarification question first.")
 
-    prompt = build_rule_refinement_prompt(project, PROJECT_FIELDS, rules, questions)
+    # Build the refinement prompt and send it to the AI
+    prompt = build_rule_refinement_prompt(
+        project, PROJECT_FIELDS, rules, questions
+    )
+
     result = request_rules(prompt)
 
+    # Validate the AI response
+    if not isinstance(result, dict):
+        abort(422, description="Invalid AI response.")
+
     if result.get("questions") != []:
-        abort(422, description="Refinement returned unresolved questions. The rules were not saved.")
+        abort(422, description="Refinement returned unresolved questions.")
 
     refined_rules = result.get("rules")
-    if not isinstance(refined_rules, list):
-        abort(422, description="The refinement response is missing its list of rules.")
 
-    expected_codes = sorted(rule["rule_code"] for rule in rules)
-    returned_codes = [rule.get("rule_code") for rule in refined_rules if isinstance(rule, dict)]
-    if len(returned_codes) != len(refined_rules) or sorted(
-        code for code in returned_codes if isinstance(code, str)
-    ) != expected_codes or len(returned_codes) != len(expected_codes):
-        abort(422, description="The returned rule codes do not match the project's saved rules.")
+    if not isinstance(refined_rules, list) or not refined_rules:
+        abort(422, description="No valid refined rules were returned.")
 
+    # Define the required fields for each business rule
+    required_fields = (
+        "rule_code",
+        "rule_type",
+        "statement",
+        "source",
+        "source_detail",
+        "affected_components",
+        "rationale",
+        "design_effect",
+        "implementation",
+    )
+
+    # Prepare sets for validation
+    expected_codes = {rule["rule_code"] for rule in rules}
+    returned_codes = set()
+
+    answered_questions = {
+        q["question_number"] for q in questions
+        if (q["answer"] or "").strip()
+    }
+
+    # Validate each refined rule
+    for rule in refined_rules:
+
+        if not isinstance(rule, dict):
+            abort(422, description="Invalid business rule.")
+
+        for field in required_fields:
+            if not isinstance(rule.get(field), str) or not rule[field].strip():
+                abort(422, description=f"Invalid rule field: {field}")
+
+        code = rule["rule_code"]
+
+        # Prevent duplicate rule codes
+        if code in returned_codes:
+            abort(422, description="Duplicate rule code.")
+
+        # Validate newly introduced business rules
+        if code not in expected_codes:
+
+            if not re.fullmatch(r"BR-\d{2,}", code):
+                abort(422, description="Invalid new rule code.")
+
+            if rule["source"].strip().lower() != "user clarification":
+                abort(422, description="New rules must come from user clarifications.")
+
+            references = re.findall(
+                r"\bQ(\d+)\b", rule["source_detail"]
+            )
+
+            if not references or any(
+                int(n) not in answered_questions for n in references
+            ):
+                abort(422, description="Invalid clarification reference.")
+
+        returned_codes.add(code)
+
+    # Prevent existing rules from being removed
+    missing_codes = expected_codes - returned_codes
+
+    if missing_codes:
+        abort(422, description="Some existing business rules are missing.")
+
+    # Identify newly generated rules
+    new_codes = returned_codes - expected_codes
+
+    print("Existing rules:", sorted(expected_codes))
+    print("Returned rules:", sorted(returned_codes))
+    print("New rules:", sorted(new_codes))
+
+    # Save updated and newly introduced rules
     update_business_rules(project_id, refined_rules)
-    return redirect(url_for("view_project", project_id=project_id), code=303)
+
+    # Redirect to the updated project page
+    return redirect(
+        url_for("view_project", project_id=project_id),
+        code=303
+    )
+
 
 @app.post("/projects/<int:project_id>/questions/<int:question_number>/answer")
 def answer_question(project_id, question_number):
