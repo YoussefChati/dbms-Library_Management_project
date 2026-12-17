@@ -95,7 +95,7 @@ def get_connection():
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
 
-def save_business_rules(projet_id, rules):
+def insert_business_rules(connection, project_id, rules):
     sql = """
         INSERT INTO business_rules(
             project_id, rule_code, rule_type, statement, source,
@@ -105,13 +105,18 @@ def save_business_rules(projet_id, rules):
             :project_id, :rule_code, :rule_type, :statement, :source,
             :source_detail, :affected_components, :rationale,
             :design_effect, :implementation)
-        """
-    
+    """
+
+    for rule in rules:
+        connection.execute(sql, {**rule, "project_id": project_id})
+
+
+def save_business_rules(project_id, rules):
     connection = get_connection()
+
     try:
         with connection:
-            for rule in rules:
-                connection.execute(sql, {**rule, "project_id": projet_id})
+            insert_business_rules(connection, project_id, rules)
     finally:
         connection.close()
 
@@ -207,6 +212,53 @@ def update_business_rules(project_id, rules):
             if cursor.rowcount != len(rows):
                 raise ValueError("Some rule codes were missing from this project.")
         return cursor.rowcount
+    finally:
+        connection.close()
+
+def save_initial_analysis(project_id, rules, questions):
+    if not rules:
+        raise ValueError("At least one business rule is required.")
+
+    connection = get_connection()
+
+    try:
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+
+            existing = connection.execute(
+                """
+                SELECT 1 FROM business_rules WHERE project_id = ?
+                UNION ALL
+                SELECT 1 FROM clarification_questions WHERE project_id = ?
+                LIMIT 1
+                """,
+                (project_id, project_id),
+            ).fetchone()
+
+            if existing:
+                raise ValueError("This project already has an analysis.")
+
+            insert_business_rules(connection, project_id, rules)
+
+            for number, question in enumerate(questions, start=1):
+                connection.execute(
+                    """
+                    INSERT INTO clarification_questions(
+                        project_id,
+                        question_number,
+                        question,
+                        why_it_matters
+                    )
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        project_id,
+                        number,
+                        question["question"],
+                        question["why_it_matters"],
+                    ),
+                )
+
     finally:
         connection.close()
 

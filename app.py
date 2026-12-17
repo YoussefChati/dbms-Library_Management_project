@@ -16,7 +16,7 @@ PROJECT_FIELDS = {
     "common_tasks" : "Common tasks",
 }
 
-def request_refined_rules(prompt):
+def request_rules(prompt):
     client = OpenAI()
     response = client.responses.create(
         model = "gpt-5.4-mini",
@@ -85,7 +85,7 @@ def refine_project_rules(project_id):
         abort(400, description="Save an answer to each clarification question first.")
 
     prompt = build_rule_refinement_prompt(project, PROJECT_FIELDS, rules, questions)
-    result = request_refined_rules(prompt)
+    result = request_rules(prompt)
 
     if result.get("questions") != []:
         abort(422, description="Refinement returned unresolved questions. The rules were not saved.")
