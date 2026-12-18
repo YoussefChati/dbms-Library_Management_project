@@ -461,6 +461,74 @@ def create_attributes_table():
     finally:
         connection.close()
 
+def create_entity_keys_table():
+    connection = get_connection()
+
+    try:
+        with connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS entity_keys (
+                    key_id INTEGER PRIMARY KEY,
+                    entity_id INTEGER NOT NULL,
+                    key_name TEXT NOT NULL COLLATE NOCASE,
+                    key_type TEXT NOT NULL
+                        CHECK (key_type IN ('PRIMARY', 'ALTERNATE')),
+                    rationale TEXT NOT NULL,
+
+                    UNIQUE (entity_id, key_name),
+                    UNIQUE (key_id, entity_id),
+
+                    FOREIGN KEY (entity_id)
+                        REFERENCES entities(entity_id)
+                        ON DELETE CASCADE
+                )
+            """)
+
+            connection.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS
+                    idx_one_primary_key_per_entity
+                ON entity_keys(entity_id)
+                WHERE key_type = 'PRIMARY'
+            """)
+
+    finally:
+        connection.close()
+
+def create_key_attributes_table():
+    connection = get_connection()
+
+    try:
+        with connection:
+            connection.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS
+                    idx_attributes_id_entity
+                ON attributes(attribute_id, entity_id)
+            """)
+
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS key_attributes (
+                    key_id INTEGER NOT NULL,
+                    entity_id INTEGER NOT NULL,
+                    attribute_id INTEGER NOT NULL,
+                    position INTEGER NOT NULL
+                        CHECK (position > 0),
+
+                    PRIMARY KEY (key_id, attribute_id),
+
+                    UNIQUE (key_id, position),
+
+                    FOREIGN KEY (key_id, entity_id)
+                        REFERENCES entity_keys(key_id, entity_id)
+                        ON DELETE CASCADE,
+
+                    FOREIGN KEY (attribute_id, entity_id)
+                        REFERENCES attributes(attribute_id, entity_id)
+                        ON DELETE CASCADE
+                )
+            """)
+    finally:
+        connection.close()
+
 if __name__ == "__main__":
     create_projects_table()
     create_business_rules_table()
@@ -469,5 +537,7 @@ if __name__ == "__main__":
     create_database_designs_table()
     create_attributes_table()
     create_entities_table()
+    create_entity_keys_table()
+    create_key_attributes_table()
 
     print(f"Database tables ready in {DATABASE_PATH}")    
