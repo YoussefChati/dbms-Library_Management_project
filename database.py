@@ -387,10 +387,35 @@ def save_initial_analysis(project_id, rules, questions):
     finally:
         connection.close()
 
+def create_database_designs_table():
+    connection = get_connection()
+
+    try:
+        with connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS database_designs (
+                    design_id INTEGER PRIMARY KEY,
+                    project_id INTEGER NOT NULL,
+                    version INTEGER NOT NULL CHECK (version > 0),
+                    target_dbms TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+                    UNIQUE (project_id, version),
+
+                    FOREIGN KEY (project_id)
+                        REFERENCES projects(id)
+                        ON DELETE CASCADE
+                )
+            """)
+    finally:
+        connection.close()
+
 if __name__ == "__main__":
     create_projects_table()
     create_business_rules_table()
     create_clarification_questions_table()
     create_clarification_options_table()
+    create_database_designs_table()
 
-    print(f"Projects table ready in {DATABASE_PATH}")    
+    print(f"Database tables ready in {DATABASE_PATH}")    
