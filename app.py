@@ -69,6 +69,55 @@ def view_project(project_id):
         options = get_clarification_options(project_id),
     )
 
+def validate_clarification_questions(
+    new_questions, existing_questions=()
+):
+    seen_questions = {
+        " ".join(q["question"].split()).casefold().rstrip("?.!")
+        for q in existing_questions
+    }
+
+    for question in new_questions:
+
+        if not isinstance(question, dict):
+            abort(422, description="Invalid clarification question.")
+
+        for field in ("question", "why_it_matters"):
+
+            if not isinstance(question.get(field), str) or not question[field].strip():
+                abort(422, description=f"Invalid question field: {field}")
+
+        normalized_question = (
+            " ".join(question["question"].split())
+            .casefold()
+            .rstrip("?.!")
+        )
+
+        if not normalized_question:
+            abort(422, description="Empty clarification question.")
+
+        if normalized_question in seen_questions:
+            abort(422, description="Duplicate clarification question.")
+
+        seen_questions.add(normalized_question)
+
+        options = question.get("options")
+
+        if not isinstance(options, list) or not 2 <= len(options) <= 4:
+            abort(422, description="Each question must have 2 to 4 options.")
+
+        if any(not isinstance(option, str) or not option.strip()
+               for option in options):
+            abort(422, description="Invalid clarification option.")
+
+        normalized_options = {
+            " ".join(option.split()).casefold()
+            for option in options
+        }
+
+        if len(normalized_options) != len(options):
+            abort(422, description="Duplicate clarification options.")
+
 @app.post("/projects/<int:project_id>/generate")
 def generate_project_rules(project_id):
     project = get_project(project_id)
@@ -148,32 +197,7 @@ def generate_project_rules(project_id):
         codes.add(rule["rule_code"])
 
     # Validate clarification questions
-    for question in generated_questions:
-
-        if not isinstance(question, dict):
-            abort(422, description="Invalid clarification question.")
-
-        for field in ("question", "why_it_matters"):
-            if not isinstance(question.get(field), str) or not question[field].strip():
-                abort(422, description=f"Invalid question field: {field}")
-
-        # Validate suggested interpretations
-        options = question.get("options")
-
-        if not isinstance(options, list) or not 2 <= len(options) <= 4:
-            abort(422, description="Each question must have 2 to 4 options.")
-
-        if any(not isinstance(option, str) or not option.strip()
-               for option in options):
-            abort(422, description="Invalid clarification option.")
-
-        # Prevent duplicate options
-        normalized_options = {
-            option.strip().casefold() for option in options
-        }
-
-        if len(normalized_options) != len(options):
-            abort(422, description="Duplicate clarification options.")
+    validate_clarification_questions(generated_questions)
 
     # Save rules, questions and options
     try:
@@ -228,8 +252,10 @@ def refine_project_rules(project_id):
     if not isinstance(result, dict):
         abort(422, description="Invalid AI response.")
 
-    if result.get("questions") != []:
-        abort(422, description="Refinement returned unresolved questions.")
+    new_questions = result.get("questions")
+
+    if not isinstance(new_questions, list):
+        abort(422, description="Invalid clarification questions.")
 
     refined_rules = result.get("rules")
 
@@ -263,6 +289,15 @@ def refine_project_rules(project_id):
 
         if not isinstance(rule, dict):
             abort(422, description="Invalid business rule.")
+
+        components = rule.get("affected_components")
+
+        if isinstance(components, list):
+            if all(isinstance(item, str) and item.strip()
+                   for item in components):
+                rule["affected_components"] = ", ".join(
+                    item.strip() for item in components
+                )
 
         for field in required_fields:
             if not isinstance(rule.get(field), str) or not rule[field].strip():
@@ -300,6 +335,9 @@ def refine_project_rules(project_id):
     if missing_codes:
         abort(422, description="Some existing business rules are missing.")
 
+    # Validate additional clarification questions
+    validate_clarification_questions(new_questions, questions)
+
     # Identify newly generated rules
     new_codes = returned_codes - expected_codes
 
@@ -308,7 +346,13 @@ def refine_project_rules(project_id):
     print("New rules:", sorted(new_codes))
 
     # Save updated and newly introduced rules
-    update_business_rules(project_id, refined_rules)
+    print("New clarification questions:", len(new_questions))
+
+    update_business_rules(
+        project_id,
+        refined_rules,
+        new_questions
+    )
 
     # Redirect to the updated project page
     return redirect(
