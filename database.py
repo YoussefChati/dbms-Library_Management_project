@@ -529,6 +529,60 @@ def create_key_attributes_table():
     finally:
         connection.close()
 
+def create_relationships_table():
+    connection = get_connection()
+
+    try:
+        with connection:
+            connection.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS
+                    idx_entities_id_design
+                ON entities(entity_id, design_id)
+            """)
+
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS relationships (
+                    relationship_id INTEGER PRIMARY KEY,
+                    design_id INTEGER NOT NULL,
+
+                    relationship_name TEXT NOT NULL COLLATE NOCASE,
+
+                    source_entity_id INTEGER NOT NULL,
+                    target_entity_id INTEGER NOT NULL,
+
+                    source_min INTEGER NOT NULL
+                        CHECK (source_min IN (0, 1)),
+
+                    source_max TEXT NOT NULL
+                        CHECK (source_max IN ('1', 'N')),
+
+                    target_min INTEGER NOT NULL
+                        CHECK (target_min IN (0, 1)),
+
+                    target_max TEXT NOT NULL
+                        CHECK (target_max IN ('1', 'N')),
+
+                    description TEXT NOT NULL,
+                    rationale TEXT NOT NULL,
+
+                    UNIQUE (design_id, relationship_name),
+
+                    FOREIGN KEY (design_id)
+                        REFERENCES database_designs(design_id)
+                        ON DELETE CASCADE,
+
+                    FOREIGN KEY (source_entity_id, design_id)
+                        REFERENCES entities(entity_id, design_id)
+                        ON DELETE CASCADE,
+
+                    FOREIGN KEY (target_entity_id, design_id)
+                        REFERENCES entities(entity_id, design_id)
+                        ON DELETE CASCADE
+                )
+            """)
+    finally:
+        connection.close()
+
 if __name__ == "__main__":
     create_projects_table()
     create_business_rules_table()
@@ -539,5 +593,6 @@ if __name__ == "__main__":
     create_entities_table()
     create_entity_keys_table()
     create_key_attributes_table()
+    create_relationships_table()
 
     print(f"Database tables ready in {DATABASE_PATH}")    
