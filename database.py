@@ -411,11 +411,63 @@ def create_database_designs_table():
     finally:
         connection.close()
 
+def create_entities_table():
+    connection = get_connection()
+
+    try:
+        with connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS entities (
+                    entity_id INTEGER PRIMARY KEY,
+                    design_id INTEGER NOT NULL,
+                    entity_name TEXT NOT NULL COLLATE NOCASE,
+                    description TEXT NOT NULL,
+                    rationale TEXT NOT NULL,
+
+                    UNIQUE (design_id, entity_name),
+
+                    FOREIGN KEY (design_id)
+                        REFERENCES database_designs(design_id)
+                        ON DELETE CASCADE
+                )
+            """)
+    finally:
+        connection.close()
+
+def create_attributes_table():
+    connection = get_connection()
+
+    try:
+        with connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS attributes (
+                    attribute_id INTEGER PRIMARY KEY,
+                    entity_id INTEGER NOT NULL,
+                    attribute_name TEXT NOT NULL COLLATE NOCASE,
+                    data_type TEXT NOT NULL,
+                    is_nullable INTEGER NOT NULL
+                        CHECK (is_nullable IN (0, 1)),
+                    default_value TEXT,
+                    description TEXT NOT NULL,
+                    rationale TEXT NOT NULL,
+
+                    UNIQUE (entity_id, attribute_name),
+
+                    FOREIGN KEY (entity_id)
+                        REFERENCES entities(entity_id)
+                        ON DELETE CASCADE
+                )
+            """)
+    finally:
+        connection.close()
+
 if __name__ == "__main__":
     create_projects_table()
     create_business_rules_table()
     create_clarification_questions_table()
     create_clarification_options_table()
     create_database_designs_table()
+    create_attributes_table()
+    create_entities_table()
 
     print(f"Database tables ready in {DATABASE_PATH}")    
