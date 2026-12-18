@@ -1,5 +1,5 @@
 from flask import Flask, render_template, request, abort, redirect, url_for
-from database import get_project, save_project, create_projects_table, list_projects, get_business_rules, get_clarification_questions, save_clarification_answer, update_business_rules, save_initial_analysis
+from database import get_project, save_project, create_projects_table, list_projects, get_business_rules, get_clarification_questions, save_clarification_answer, update_business_rules, save_initial_analysis, get_clarification_options
 import json
 from openai import OpenAI
 from prompts import build_rule_refinement_prompt, build_business_rules_prompt
@@ -66,6 +66,7 @@ def view_project(project_id):
         project_id = project_id,
         rules = get_business_rules(project_id),
         questions = get_clarification_questions(project_id),
+        options = get_clarification_options(project_id),
     )
 
 @app.post("/projects/<int:project_id>/generate")
@@ -81,8 +82,8 @@ def generate_project_rules(project_id):
     if rules or questions:
         abort(409, description="This project already has an analysis.")
 
+    # Generate the AI prompt and request the analysis
     prompt = build_business_rules_prompt(project, PROJECT_FIELDS)
-
     result = request_rules(prompt)
 
     if not isinstance(result, dict):
@@ -97,6 +98,7 @@ def generate_project_rules(project_id):
     if not isinstance(generated_questions, list):
         abort(422, description="Invalid clarification questions.")
 
+    # Required fields for every business rule
     required_fields = (
         "rule_code",
         "rule_type",
@@ -111,20 +113,43 @@ def generate_project_rules(project_id):
 
     codes = set()
 
+    # Validate generated business rules
     for rule in generated_rules:
+
         if not isinstance(rule, dict):
             abort(422, description="Invalid business rule.")
 
+        # Convert affected_components from a list to a string if necessary
+        components = rule.get("affected_components")
+
+        if isinstance(components, list):
+            if all(isinstance(item, str) and item.strip()
+                   for item in components):
+                rule["affected_components"] = ", ".join(
+                    item.strip() for item in components
+                )
+
+        # Validate all required fields
         for field in required_fields:
+
             if not isinstance(rule.get(field), str) or not rule[field].strip():
+
+                print("Rule code:", rule.get("rule_code"))
+                print("Invalid field:", field)
+                print("Received value:", repr(rule.get(field)))
+                print("Received type:", type(rule.get(field)).__name__)
+
                 abort(422, description=f"Invalid rule field: {field}")
 
+        # Prevent duplicate rule codes
         if rule["rule_code"] in codes:
             abort(422, description="Duplicate rule codes.")
 
         codes.add(rule["rule_code"])
 
+    # Validate clarification questions
     for question in generated_questions:
+
         if not isinstance(question, dict):
             abort(422, description="Invalid clarification question.")
 
@@ -132,12 +157,41 @@ def generate_project_rules(project_id):
             if not isinstance(question.get(field), str) or not question[field].strip():
                 abort(422, description=f"Invalid question field: {field}")
 
+        # Validate suggested interpretations
+        options = question.get("options")
+
+        if not isinstance(options, list) or not 2 <= len(options) <= 4:
+            abort(422, description="Each question must have 2 to 4 options.")
+
+        if any(not isinstance(option, str) or not option.strip()
+               for option in options):
+            abort(422, description="Invalid clarification option.")
+
+        # Prevent duplicate options
+        normalized_options = {
+            option.strip().casefold() for option in options
+        }
+
+        if len(normalized_options) != len(options):
+            abort(422, description="Duplicate clarification options.")
+
+    # Save rules, questions and options
     try:
-        save_initial_analysis(project_id, generated_rules, generated_questions)
+        save_initial_analysis(
+            project_id,
+            generated_rules,
+            generated_questions
+        )
+
     except ValueError as error:
         abort(409, description=str(error))
 
-    return redirect(url_for("view_project", project_id=project_id), code=303)
+    # Redirect to the saved project
+    return redirect(
+        url_for("view_project", project_id=project_id),
+        code=303
+    )
+
 
 @app.post("/projects/<int:project_id>/refine")
 def refine_project_rules(project_id):
@@ -265,11 +319,38 @@ def refine_project_rules(project_id):
 
 @app.post("/projects/<int:project_id>/questions/<int:question_number>/answer")
 def answer_question(project_id, question_number):
-    answer = request.form.get("answer", "").strip()
+    choice = request.form.get("choice", "custom")
+
+    if choice == "custom":
+        answer = request.form.get("answer", "").strip()
+
+    else:
+        options = get_clarification_options(project_id)
+        suggestions = options.get(question_number, [])
+
+        answer = None
+
+        for option in suggestions:
+            if str(option["option_number"]) == choice:
+                answer = option["option_text"]
+                break
+
+        if answer is None:
+            abort(400, description="Invalid clarification option.")
+
     if not answer:
-        abort(400, description = "Please enter an answer.")
+        abort(400, description="Please provide an answer.")
 
-    if save_clarification_answer(project_id, question_number, answer) == 0:
-        abort(400, description = "Question not found.")
+    updated = save_clarification_answer(
+        project_id,
+        question_number,
+        answer
+    )
 
-    return redirect(url_for("view_project", project_id=project_id), code = 303)
+    if updated == 0:
+        abort(404, description="Question not found.")
+
+    return redirect(
+        url_for("view_project", project_id=project_id),
+        code=303
+    )

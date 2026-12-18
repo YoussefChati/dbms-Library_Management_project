@@ -27,11 +27,31 @@ Return one JSON object with two keys: "rules" and "questions".
 "rules" is a list of business rules. Each rule must have these text fields:
 rule_code, rule_type, statement, source, source_detail, affected_components,
 rationale, design_effect, implementation.
+All nine fields must be non-empty JSON strings.
+Do not return arrays, objects, numbers, or null for any rule field.
+When a field contains multiple values, combine them into one
+comma-separated string.
+
+Example:
+"affected_components": "Members, Books, Borrowings"
 Use rule codes such as BR-01 and BR-02. Label inferred assumptions clearly.
 "questions" is a list of objects.
-Each object must have two text fields:
-"question" and "why_it_matters".
-Use an empty list if no clarification is needed.
+
+Each question must contain:
+- "question": a clear clarification question.
+- "why_it_matters": an explanation of its impact on database design.
+- "options": a list of 2 to 4 distinct possible interpretations.
+
+Each option must be a complete, meaningful answer that the user
+can select directly.
+
+Options must be relevant to the project definition and represent
+different possible business decisions.
+
+Do not include an "Other" option because the application will
+allow users to write their own answers.
+
+Use an empty questions list if no clarification is needed.
 Return only the JSON object, without Markdown or surrounding commentary.
 
 Project definition
@@ -48,7 +68,6 @@ def format_clarifications(questions):
         lines.append(f"Q{number}: {question}\nAnswer: {answer}")
 
     return "\n\n".join(lines)
-
 
 def build_rule_refinement_prompt(project, fields, rules, questions):
     definition = "\n".join(f"{label}: {project[key]}" for key, label in fields.items())

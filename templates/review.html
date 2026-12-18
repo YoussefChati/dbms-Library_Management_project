@@ -52,14 +52,12 @@
             {% for rule in rules %}
 
                 <details>
-
                     <summary>
                         <strong>{{ rule["rule_code"] }}</strong>
                         — {{ rule["statement"] }}
                     </summary>
 
                     <dl>
-
                         <dt><strong>Rule type</strong></dt>
                         <dd>{{ rule["rule_type"] }}</dd>
 
@@ -80,7 +78,6 @@
 
                         <dt><strong>Proposed implementation</strong></dt>
                         <dd>{{ rule["implementation"] }}</dd>
-
                     </dl>
 
                 </details>
@@ -95,14 +92,14 @@
 
             {% if not questions %}
 
-                <form method="post"
-                      action="{{ url_for('generate_project_rules',
-                                         project_id=project_id) }}">
-
+                <form
+                    method="post"
+                    action="{{ url_for('generate_project_rules',
+                                       project_id=project_id) }}"
+                >
                     <button type="submit">
                         Generate initial rules
                     </button>
-
                 </form>
 
             {% endif %}
@@ -115,20 +112,71 @@
         {% if questions %}
 
             <ol>
-
                 {% for item in questions %}
 
                     <li>
-
                         <strong>{{ item["question"] }}</strong>
 
                         <p>{{ item["why_it_matters"] }}</p>
 
-                        <form method="post"
-                              action="{{ url_for('answer_question',
-                                                 project_id=project_id,
-                                                 question_number=item['question_number']) }}">
+                        <form
+                            method="post"
+                            action="{{ url_for('answer_question',
+                                               project_id=project_id,
+                                               question_number=item['question_number']) }}"
+                        >
 
+                            {% set suggestions = options.get(item["question_number"], []) %}
+                            {% set saved_answer = item["answer"] or "" %}
+                            {% set suggested_texts = suggestions | map(attribute="option_text") | list %}
+
+                            {% if suggestions %}
+
+                                <p>
+                                    <strong>Suggested interpretations</strong>
+                                </p>
+
+                                {% for option in suggestions %}
+
+                                    <label>
+                                        <input
+                                            type="radio"
+                                            name="choice"
+                                            value="{{ option['option_number'] }}"
+                                            {% if saved_answer == option["option_text"] %}
+                                                checked
+                                            {% endif %}
+                                            required
+                                        >
+
+                                        {{ option["option_text"] }}
+                                    </label>
+
+                                    <br>
+
+                                {% endfor %}
+
+                                <br>
+
+                                <!-- Custom answer option -->
+                                <label>
+                                    <input
+                                        type="radio"
+                                        name="choice"
+                                        value="custom"
+                                        {% if saved_answer not in suggested_texts %}
+                                            checked
+                                        {% endif %}
+                                    >
+
+                                    Write my own answer
+                                </label>
+
+                                <br><br>
+
+                            {% endif %}
+
+                            <!-- Answer text area -->
                             <label for="answer-{{ item['question_number'] }}">
                                 Your answer
                             </label>
@@ -140,9 +188,13 @@
                                 name="answer"
                                 rows="3"
                                 cols="55"
-                                placeholder="Unanswered"
-                                required
-                            >{{ item["answer"] or "" }}</textarea>
+                                placeholder="Enter your own answer"
+                                {% if saved_answer in suggested_texts %}
+                                    disabled
+                                {% else %}
+                                    required
+                                {% endif %}
+                            >{{ saved_answer if saved_answer not in suggested_texts else "" }}</textarea>
 
                             <br>
 
@@ -157,7 +209,6 @@
                     </li>
 
                 {% endfor %}
-
             </ol>
 
         {% else %}
@@ -169,14 +220,14 @@
         <!-- Refinement section -->
         {% if rules %}
 
-            <form method="post"
-                  action="{{ url_for('refine_project_rules',
-                                     project_id=project_id) }}">
-
+            <form
+                method="post"
+                action="{{ url_for('refine_project_rules',
+                                   project_id=project_id) }}"
+            >
                 <button type="submit">
                     Refine rules
                 </button>
-
             </form>
 
         {% endif %}
@@ -189,5 +240,30 @@
     <a href="{{ url_for('home') }}">Back to home</a>
 
 </body>
+
+<script>
+    const choices = document.querySelectorAll('input[name="choice"]');
+
+    choices.forEach(function (choice) {
+
+        choice.addEventListener("change", function () {
+
+            const form = choice.closest("form");
+
+            const textarea = form.querySelector('textarea[name="answer"]');
+
+            const isCustom = choice.value === "custom";
+
+            textarea.disabled = !isCustom;
+            textarea.required = isCustom;
+
+            if (isCustom) {
+                textarea.focus();
+            }
+
+        });
+
+    });
+</script>
 
 </html>

@@ -188,6 +188,92 @@ def create_clarification_options_table():
     finally:
         connection.close()
 
+def insert_clarification_options(
+    connection, project_id, question_number, options
+):
+    sql = """
+        INSERT INTO clarification_options(
+            project_id,
+            question_number,
+            option_number,
+            option_text
+        )
+        VALUES (?, ?, ?, ?)
+    """
+
+    for number, option in enumerate(options, start=1):
+        connection.execute(
+            sql,
+            (project_id, question_number, number, option)
+        )
+
+def append_clarification_questions(connection, project_id, questions):
+
+    row = connection.execute("""
+        SELECT COALESCE(MAX(question_number), 0)
+        FROM clarification_questions
+        WHERE project_id = ?
+    """, (project_id,)).fetchone()
+
+    last_number = row[0]
+    for number, question in enumerate(
+        questions, start=last_number + 1
+    ):
+
+        connection.execute("""
+            INSERT INTO clarification_questions (
+                project_id,
+                question_number,
+                question,
+                why_it_matters
+            )
+            VALUES (?, ?, ?, ?)
+        """, (
+            project_id,
+            number,
+            question["question"],
+            question["why_it_matters"]
+        ))
+
+        insert_clarification_options(
+            connection,
+            project_id,
+            number,
+            question["options"]
+        )
+
+
+def get_clarification_options(project_id):
+    connection = get_connection()
+
+    try:
+        connection.row_factory = sqlite3.Row
+
+        rows = connection.execute(
+            """
+            SELECT question_number, option_number, option_text
+            FROM clarification_options
+            WHERE project_id = ?
+            ORDER BY question_number, option_number
+            """,
+            (project_id,),
+        ).fetchall()
+
+        options = {}
+
+        for row in rows:
+            number = row["question_number"]
+
+            if number not in options:
+                options[number] = []
+
+            options[number].append(dict(row))
+
+        return options
+
+    finally:
+        connection.close()
+
 def get_clarification_questions(project_id):
     connection = get_connection()
     try:
@@ -220,7 +306,7 @@ def save_clarification_answer(project_id, question_number, answer):
     finally:
         connection.close()
 
-def update_business_rules(project_id, rules):
+def update_business_rules(project_id, rules, new_questions=()):
     sql = """
         INSERT INTO business_rules(
             project_id, rule_code, rule_type, statement, source,
@@ -250,10 +336,18 @@ def update_business_rules(project_id, rules):
 
     try:
         with connection:
+            connection.execute("BEGIN IMMEDIATE")
+
             cursor = connection.executemany(sql, rows)
 
             if cursor.rowcount != len(rows):
                 raise ValueError("Some rules could not be saved.")
+
+            append_clarification_questions(
+                connection,
+                project_id,
+                new_questions
+            )
 
         return cursor.rowcount
 
@@ -285,25 +379,11 @@ def save_initial_analysis(project_id, rules, questions):
 
             insert_business_rules(connection, project_id, rules)
 
-            for number, question in enumerate(questions, start=1):
-                connection.execute(
-                    """
-                    INSERT INTO clarification_questions(
-                        project_id,
-                        question_number,
-                        question,
-                        why_it_matters
-                    )
-                    VALUES (?, ?, ?, ?)
-                    """,
-                    (
-                        project_id,
-                        number,
-                        question["question"],
-                        question["why_it_matters"],
-                    ),
-                )
-
+            append_clarification_questions(
+                connection,
+                project_id,
+                questions
+            )
     finally:
         connection.close()
 
