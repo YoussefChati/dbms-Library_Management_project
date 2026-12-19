@@ -1155,6 +1155,47 @@ def create_constraint_attributes_table():
     finally:
         connection.close()
 
+def create_constraint_rule_links_table():
+    connection = get_connection()
+
+    try:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS constraint_rule_links (
+                constraint_id INTEGER NOT NULL,
+
+                snapshot_id INTEGER NOT NULL,
+
+                design_id INTEGER NOT NULL,
+
+                justification TEXT NOT NULL
+                    CHECK (length(trim(justification)) > 0),
+
+                PRIMARY KEY (
+                    constraint_id,
+                    snapshot_id
+                ),
+
+                FOREIGN KEY (constraint_id, design_id)
+                    REFERENCES design_constraints(
+                        constraint_id,
+                        design_id
+                    )
+                    ON DELETE CASCADE,
+
+                FOREIGN KEY (snapshot_id, design_id)
+                    REFERENCES design_rule_snapshots(
+                        snapshot_id,
+                        design_id
+                    )
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
 if __name__ == "__main__":
     create_projects_table()
     create_business_rules_table()
@@ -1173,5 +1214,6 @@ if __name__ == "__main__":
     create_project_refinement_state_table()
     create_design_constraints_table()
     create_constraint_attributes_table()
+    create_constraint_rule_links_table()
 
     print(f"Database tables ready in {DATABASE_PATH}")    
