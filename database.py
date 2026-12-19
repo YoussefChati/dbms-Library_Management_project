@@ -993,6 +993,168 @@ def are_clarifications_current(connection, project_id, questions):
 
     return row[0] == current_fingerprint
 
+def create_design_constraints_table():
+    connection = get_connection()
+
+    try:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS design_constraints (
+                constraint_id INTEGER PRIMARY KEY,
+
+                design_id INTEGER NOT NULL,
+
+                entity_id INTEGER NOT NULL,
+
+                constraint_name TEXT NOT NULL COLLATE NOCASE
+                    CHECK (length(trim(constraint_name)) > 0),
+
+                constraint_type TEXT NOT NULL
+                    CHECK (
+                        constraint_type IN (
+                            'CHECK',
+                            'UNIQUE',
+                            'EXCLUSION',
+                            'BUSINESS_RULE'
+                        )
+                    ),
+
+                enforcement_method TEXT NOT NULL
+                    CHECK (
+                        enforcement_method IN (
+                            'TABLE_CONSTRAINT',
+                            'PARTIAL_UNIQUE_INDEX',
+                            'TRIGGER',
+                            'APPLICATION'
+                        )
+                    ),
+
+                condition_expression TEXT
+                    CHECK (
+                        condition_expression IS NULL
+                        OR length(trim(condition_expression)) > 0
+                    ),
+
+                description TEXT NOT NULL
+                    CHECK (length(trim(description)) > 0),
+
+                rationale TEXT NOT NULL
+                    CHECK (length(trim(rationale)) > 0),
+
+                UNIQUE (design_id, constraint_name),
+
+                UNIQUE (constraint_id, entity_id),
+
+                UNIQUE (constraint_id, design_id),
+
+                CHECK (
+                    (
+                        constraint_type = 'CHECK'
+                        AND enforcement_method = 'TABLE_CONSTRAINT'
+                        AND condition_expression IS NOT NULL
+                    )
+                    OR
+                    (
+                        constraint_type = 'UNIQUE'
+                        AND enforcement_method = 'TABLE_CONSTRAINT'
+                        AND condition_expression IS NULL
+                    )
+                    OR
+                    (
+                        constraint_type = 'UNIQUE'
+                        AND enforcement_method = 'PARTIAL_UNIQUE_INDEX'
+                        AND condition_expression IS NOT NULL
+                    )
+                    OR
+                    (
+                        constraint_type = 'EXCLUSION'
+                        AND enforcement_method = 'TABLE_CONSTRAINT'
+                        AND condition_expression IS NOT NULL
+                    )
+                    OR
+                    (
+                        constraint_type = 'BUSINESS_RULE'
+                        AND enforcement_method IN (
+                            'TRIGGER',
+                            'APPLICATION'
+                        )
+                    )
+                ),
+
+                FOREIGN KEY (design_id)
+                    REFERENCES database_designs(design_id)
+                    ON DELETE CASCADE,
+
+                FOREIGN KEY (entity_id, design_id)
+                    REFERENCES entities(entity_id, design_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
+def create_constraint_attributes_table():
+    connection = get_connection()
+
+    try:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS constraint_attributes (
+                constraint_id INTEGER NOT NULL,
+
+                entity_id INTEGER NOT NULL,
+
+                attribute_id INTEGER NOT NULL,
+
+                attribute_role TEXT NOT NULL
+                    CHECK (
+                        attribute_role IN (
+                            'KEY',
+                            'CONDITION',
+                            'DEPENDENCY'
+                        )
+                    ),
+
+                position INTEGER NOT NULL
+                    CHECK (
+                        typeof(position) = 'integer'
+                        AND position > 0
+                    ),
+
+                PRIMARY KEY (
+                    constraint_id,
+                    attribute_id,
+                    attribute_role
+                ),
+
+                UNIQUE (
+                    constraint_id,
+                    attribute_role,
+                    position
+                ),
+
+                FOREIGN KEY (constraint_id, entity_id)
+                    REFERENCES design_constraints(
+                        constraint_id,
+                        entity_id
+                    )
+                    ON DELETE CASCADE,
+
+                FOREIGN KEY (attribute_id, entity_id)
+                    REFERENCES attributes(
+                        attribute_id,
+                        entity_id
+                    )
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
 if __name__ == "__main__":
     create_projects_table()
     create_business_rules_table()
@@ -1009,5 +1171,7 @@ if __name__ == "__main__":
     create_design_rule_snapshots_table()
     create_design_answer_snapshots_table()
     create_project_refinement_state_table()
+    create_design_constraints_table()
+    create_constraint_attributes_table()
 
     print(f"Database tables ready in {DATABASE_PATH}")    
