@@ -1,5 +1,7 @@
 import sqlite3
 from pathlib import Path
+import hashlib
+import json
 
 DATABASE_PATH = Path(__file__).with_name("projects.db")
 
@@ -707,6 +709,171 @@ def create_foreign_key_attributes_table():
     finally:
         connection.close()       
 
+def create_design_rule_snapshots_table():
+    connection = get_connection()
+
+    try:
+        with connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS design_rule_snapshots (
+                    snapshot_id INTEGER PRIMARY KEY,
+
+                    design_id INTEGER NOT NULL,
+
+                    rule_code TEXT NOT NULL COLLATE NOCASE,
+                    rule_type TEXT NOT NULL,
+                    statement TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    source_detail TEXT NOT NULL,
+                    affected_components TEXT NOT NULL,
+                    rationale TEXT NOT NULL,
+                    design_effect TEXT NOT NULL,
+                    implementation TEXT NOT NULL,
+
+                    UNIQUE (design_id, rule_code),
+                    UNIQUE (snapshot_id, design_id),
+
+                    FOREIGN KEY (design_id)
+                        REFERENCES database_designs(design_id)
+                        ON DELETE CASCADE
+                )
+            """)
+    finally:
+        connection.close()
+
+def create_design_answer_snapshots_table():
+    connection = get_connection()
+
+    try:
+        with connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS design_answer_snapshots (
+                    design_id INTEGER NOT NULL,
+
+                    question_number INTEGER NOT NULL
+                        CHECK (question_number > 0),
+
+                    question TEXT NOT NULL,
+                    why_it_matters TEXT NOT NULL,
+                    answer TEXT NOT NULL
+                        CHECK (length(trim(answer)) > 0),
+
+                    PRIMARY KEY (design_id, question_number),
+
+                    FOREIGN KEY (design_id)
+                        REFERENCES database_designs(design_id)
+                        ON DELETE CASCADE
+                )
+            """)
+    finally:
+        connection.close()
+
+def save_design_snapshot(connection, design_id, rules, questions):
+    rules = [
+        dict(rule) for rule in rules
+        if rule["rule_code"] != "SAMPLE-01"
+    ]
+
+    questions = [dict(q) for q in questions]
+
+    if not rules:
+        raise ValueError("Cannot snapshot an empty set of rules.")
+
+    if any(not (q["answer"] or "").strip() for q in questions):
+        raise ValueError("Cannot snapshot unanswered questions.")
+
+    existing = connection.execute("""
+        SELECT 1
+        FROM design_rule_snapshots
+        WHERE design_id = ?
+
+        UNION ALL
+
+        SELECT 1
+        FROM design_answer_snapshots
+        WHERE design_id = ?
+
+        LIMIT 1
+    """, (design_id, design_id)).fetchone()
+
+    if existing:
+        raise ValueError("This design already has a snapshot.")
+    
+    connection.executemany("""
+        INSERT INTO design_rule_snapshots (
+            design_id,
+            rule_code,
+            rule_type,
+            statement,
+            source,
+            source_detail,
+            affected_components,
+            rationale,
+            design_effect,
+            implementation
+        )
+        VALUES (
+            :design_id,
+            :rule_code,
+            :rule_type,
+            :statement,
+            :source,
+            :source_detail,
+            :affected_components,
+            :rationale,
+            :design_effect,
+            :implementation
+        )
+    """, [
+        {**rule, "design_id": design_id}
+        for rule in rules
+    ])
+    connection.executemany("""
+        INSERT INTO design_answer_snapshots (
+            design_id,
+            question_number,
+            question,
+            why_it_matters,
+            answer
+        )
+        VALUES (
+            :design_id,
+            :question_number,
+            :question,
+            :why_it_matters,
+            :answer
+        )
+    """, [
+        {**question, "design_id": design_id}
+        for question in questions
+    ])
+
+def build_clarification_fingerprint(questions):
+    normalized_questions = []
+
+    for question in questions:
+        normalized_questions.append({
+            "question_number": question["question_number"],
+            "question": question["question"],
+            "why_it_matters": question["why_it_matters"],
+            "answer": question["answer"]
+        })
+
+    normalized_questions.sort(
+        key=lambda question: question["question_number"]
+    )
+
+    serialized = json.dumps(
+        normalized_questions,
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":")
+    )
+
+    return hashlib.sha256(
+        serialized.encode("utf-8")
+    ).hexdigest()
+
 if __name__ == "__main__":
     create_projects_table()
     create_business_rules_table()
@@ -720,5 +887,7 @@ if __name__ == "__main__":
     create_relationships_table()
     create_foreign_keys_table()
     create_foreign_key_attributes_table()
+    create_design_rule_snapshots_table()
+    create_design_answer_snapshots_table()
 
     print(f"Database tables ready in {DATABASE_PATH}")    
