@@ -874,6 +874,78 @@ def build_clarification_fingerprint(questions):
         serialized.encode("utf-8")
     ).hexdigest()
 
+def create_project_refinement_state_table():
+    connection = get_connection()
+
+    try:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS project_refinement_state (
+                project_id INTEGER PRIMARY KEY,
+
+                clarification_fingerprint TEXT NOT NULL
+                    CHECK (
+                        length(clarification_fingerprint) = 64
+                    ),
+
+                refined_at TEXT NOT NULL
+                    DEFAULT CURRENT_TIMESTAMP,
+
+                FOREIGN KEY (project_id)
+                    REFERENCES projects(id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
+def save_refinement_state(connection, project_id, fingerprint):
+    connection.execute("""
+        INSERT INTO project_refinement_state (
+            project_id,
+            clarification_fingerprint
+        )
+        VALUES (?, ?)
+
+        ON CONFLICT(project_id)
+        DO UPDATE SET
+            clarification_fingerprint =
+                excluded.clarification_fingerprint,
+            refined_at = CURRENT_TIMESTAMP
+    """, (
+        project_id,
+        fingerprint
+    ))
+
+def are_clarifications_current(connection, project_id, questions):
+    questions = list(questions)
+
+    if not questions:
+        return True
+
+    if any(
+        not (question["answer"] or "").strip()
+        for question in questions
+    ):
+        return False
+
+    row = connection.execute("""
+        SELECT clarification_fingerprint
+        FROM project_refinement_state
+        WHERE project_id = ?
+    """, (project_id,)).fetchone()
+
+    if row is None:
+        return False
+
+    current_fingerprint = build_clarification_fingerprint(
+        questions
+    )
+
+    return row[0] == current_fingerprint
+
 if __name__ == "__main__":
     create_projects_table()
     create_business_rules_table()
@@ -889,5 +961,6 @@ if __name__ == "__main__":
     create_foreign_key_attributes_table()
     create_design_rule_snapshots_table()
     create_design_answer_snapshots_table()
+    create_project_refinement_state_table()
 
     print(f"Database tables ready in {DATABASE_PATH}")    
