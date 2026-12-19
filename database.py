@@ -3,6 +3,10 @@ from pathlib import Path
 import hashlib
 import json
 
+class StaleClarificationError(Exception):
+    """Raised when clarification inputs change during refinement."""
+    pass
+
 DATABASE_PATH = Path(__file__).with_name("projects.db")
 
 def create_projects_table():
@@ -276,19 +280,30 @@ def get_clarification_options(project_id):
     finally:
         connection.close()
 
+def fetch_clarification_questions(connection, project_id):
+    cursor = connection.cursor()
+    cursor.row_factory = sqlite3.Row
+
+    return cursor.execute(
+        """
+        SELECT question_number, question, why_it_matters, answer
+        FROM clarification_questions
+        WHERE project_id = ?
+        ORDER BY question_number
+        """,
+        (project_id,),
+    ).fetchall()
+
+
 def get_clarification_questions(project_id):
     connection = get_connection()
+
     try:
-        connection.row_factory = sqlite3.Row
-        return connection.execute(
-            """
-            SELECT question_number, question, why_it_matters, answer
-            FROM clarification_questions
-            WHERE project_id = ?
-            ORDER BY question_number
-            """,
-            (project_id,),
-        ).fetchall()
+        return fetch_clarification_questions(
+            connection,
+            project_id
+        )
+
     finally:
         connection.close()
 
@@ -305,54 +320,6 @@ def save_clarification_answer(project_id, question_number, answer):
         )
         connection.commit()
         return cursor.rowcount
-    finally:
-        connection.close()
-
-def update_business_rules(project_id, rules, new_questions=()):
-    sql = """
-        INSERT INTO business_rules(
-            project_id, rule_code, rule_type, statement, source,
-            source_detail, affected_components, rationale,
-            design_effect, implementation
-        )
-        VALUES(
-            :project_id, :rule_code, :rule_type, :statement, :source,
-            :source_detail, :affected_components, :rationale,
-            :design_effect, :implementation
-        )
-        ON CONFLICT(project_id, rule_code)
-        DO UPDATE SET
-            rule_type = excluded.rule_type,
-            statement = excluded.statement,
-            source = excluded.source,
-            source_detail = excluded.source_detail,
-            affected_components = excluded.affected_components,
-            rationale = excluded.rationale,
-            design_effect = excluded.design_effect,
-            implementation = excluded.implementation
-    """
-
-    rows = [{**rule, "project_id": project_id} for rule in rules]
-
-    connection = get_connection()
-
-    try:
-        with connection:
-            connection.execute("BEGIN IMMEDIATE")
-
-            cursor = connection.executemany(sql, rows)
-
-            if cursor.rowcount != len(rows):
-                raise ValueError("Some rules could not be saved.")
-
-            append_clarification_questions(
-                connection,
-                project_id,
-                new_questions
-            )
-
-        return cursor.rowcount
-
     finally:
         connection.close()
 
@@ -386,6 +353,86 @@ def save_initial_analysis(project_id, rules, questions):
                 project_id,
                 questions
             )
+    finally:
+        connection.close()
+
+def update_business_rules(
+    project_id,
+    rules,
+    new_questions=(),
+    *,
+    expected_fingerprint
+):
+    sql = """
+        INSERT INTO business_rules(
+            project_id, rule_code, rule_type, statement, source,
+            source_detail, affected_components, rationale,
+            design_effect, implementation
+        )
+        VALUES(
+            :project_id, :rule_code, :rule_type, :statement, :source,
+            :source_detail, :affected_components, :rationale,
+            :design_effect, :implementation
+        )
+        ON CONFLICT(project_id, rule_code)
+        DO UPDATE SET
+            rule_type = excluded.rule_type,
+            statement = excluded.statement,
+            source = excluded.source,
+            source_detail = excluded.source_detail,
+            affected_components = excluded.affected_components,
+            rationale = excluded.rationale,
+            design_effect = excluded.design_effect,
+            implementation = excluded.implementation
+    """
+
+    rows = [{**rule, "project_id": project_id} for rule in rules]
+
+    connection = get_connection()
+
+    try:
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+
+            # Retrieve the latest clarification inputs
+            current_questions = fetch_clarification_questions(
+                connection,
+                project_id
+            )
+
+            # Calculate their current fingerprint
+            current_fingerprint = build_clarification_fingerprint(
+                current_questions
+            )
+
+            # Reject an outdated AI response
+            if current_fingerprint != expected_fingerprint:
+                raise StaleClarificationError(
+                    "Clarification answers changed during refinement."
+                )
+
+            # Insert or update business rules
+            cursor = connection.executemany(sql, rows)
+
+            if cursor.rowcount != len(rows):
+                raise ValueError("Some rules could not be saved.")
+
+            # Append newly generated clarification questions
+            append_clarification_questions(
+                connection,
+                project_id,
+                new_questions
+            )
+
+            # Record the inputs used for this refinement
+            save_refinement_state(
+                connection,
+                project_id,
+                expected_fingerprint
+            )
+
+        return cursor.rowcount
+
     finally:
         connection.close()
 

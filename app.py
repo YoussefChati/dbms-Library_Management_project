@@ -1,5 +1,5 @@
 from flask import Flask, render_template, request, abort, redirect, url_for
-from database import get_project, save_project, create_projects_table, list_projects, get_business_rules, get_clarification_questions, save_clarification_answer, update_business_rules, save_initial_analysis, get_clarification_options
+from database import get_project, save_project, create_projects_table, list_projects, get_business_rules, get_clarification_questions, save_clarification_answer, update_business_rules, save_initial_analysis, get_clarification_options, build_clarification_fingerprint, StaleClarificationError
 import json
 from openai import OpenAI
 from prompts import build_rule_refinement_prompt, build_business_rules_prompt
@@ -241,6 +241,11 @@ def refine_project_rules(project_id):
     if any(not (q["answer"] or "").strip() for q in questions):
         abort(400, description="Save an answer to each clarification question first.")
 
+    # Capture the clarification inputs used for refinement
+    expected_fingerprint = build_clarification_fingerprint(
+        questions
+    )
+    
     # Build the refinement prompt and send it to the AI
     prompt = build_rule_refinement_prompt(
         project, PROJECT_FIELDS, rules, questions
@@ -348,11 +353,23 @@ def refine_project_rules(project_id):
     # Save updated and newly introduced rules
     print("New clarification questions:", len(new_questions))
 
-    update_business_rules(
-        project_id,
-        refined_rules,
-        new_questions
-    )
+    try:
+        update_business_rules(
+            project_id,
+            refined_rules,
+            new_questions,
+            expected_fingerprint=expected_fingerprint
+        )
+
+    except StaleClarificationError:
+        abort(
+            409,
+            description=(
+                "Your clarification answers changed while "
+                "the business rules were being refined. "
+                "Please review your answers and refine again."
+            )
+        )
 
     # Redirect to the updated project page
     return redirect(
