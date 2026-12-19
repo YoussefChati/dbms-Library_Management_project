@@ -583,16 +583,142 @@ def create_relationships_table():
     finally:
         connection.close()
 
+def create_foreign_keys_table():
+    connection = get_connection()
+
+    try:
+        with connection:
+            connection.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS
+                    idx_relationships_id_design
+                ON relationships(relationship_id, design_id)
+            """)
+
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS foreign_keys (
+                    foreign_key_id INTEGER PRIMARY KEY,
+
+                    design_id INTEGER NOT NULL,
+                    relationship_id INTEGER NOT NULL,
+
+                    referencing_entity_id INTEGER NOT NULL,
+                    referenced_entity_id INTEGER NOT NULL,
+                    referenced_key_id INTEGER NOT NULL,
+
+                    constraint_name TEXT NOT NULL COLLATE NOCASE,
+
+                    on_delete TEXT NOT NULL
+                        CHECK (on_delete IN (
+                            'CASCADE', 'RESTRICT', 'SET NULL',
+                            'SET DEFAULT', 'NO ACTION'
+                        )),
+
+                    on_update TEXT NOT NULL
+                        CHECK (on_update IN (
+                            'CASCADE', 'RESTRICT', 'SET NULL',
+                            'SET DEFAULT', 'NO ACTION'
+                        )),
+
+                    rationale TEXT NOT NULL,
+
+                    UNIQUE (referencing_entity_id, constraint_name),
+
+                    UNIQUE (
+                        foreign_key_id,
+                        referencing_entity_id,
+                        referenced_key_id
+                    ),
+
+                    FOREIGN KEY (design_id)
+                        REFERENCES database_designs(design_id)
+                        ON DELETE CASCADE,
+
+                    FOREIGN KEY (relationship_id, design_id)
+                        REFERENCES relationships(
+                            relationship_id, design_id
+                        )
+                        ON DELETE CASCADE,
+
+                    FOREIGN KEY (referencing_entity_id, design_id)
+                        REFERENCES entities(entity_id, design_id)
+                        ON DELETE CASCADE,
+
+                    FOREIGN KEY (referenced_entity_id, design_id)
+                        REFERENCES entities(entity_id, design_id)
+                        ON DELETE CASCADE,
+
+                    FOREIGN KEY (referenced_key_id, referenced_entity_id)
+                        REFERENCES entity_keys(key_id, entity_id)
+                        ON DELETE CASCADE
+                )
+            """)
+    finally:
+        connection.close()
+
+def create_foreign_key_attributes_table():
+    connection = get_connection()
+
+    try:
+        with connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS foreign_key_attributes (
+                    foreign_key_id INTEGER NOT NULL,
+                    referencing_entity_id INTEGER NOT NULL,
+                    referenced_key_id INTEGER NOT NULL,
+                    referencing_attribute_id INTEGER NOT NULL,
+
+                    position INTEGER NOT NULL
+                        CHECK (position > 0),
+
+                    PRIMARY KEY (foreign_key_id, position),
+
+                    UNIQUE (
+                        foreign_key_id,
+                        referencing_attribute_id
+                    ),
+
+                    FOREIGN KEY (
+                        foreign_key_id,
+                        referencing_entity_id,
+                        referenced_key_id
+                    )
+                        REFERENCES foreign_keys(
+                            foreign_key_id,
+                            referencing_entity_id,
+                            referenced_key_id
+                        )
+                        ON DELETE CASCADE,
+
+                    FOREIGN KEY (
+                        referencing_attribute_id,
+                        referencing_entity_id
+                    )
+                        REFERENCES attributes(
+                            attribute_id,
+                            entity_id
+                        )
+                        ON DELETE CASCADE,
+
+                    FOREIGN KEY (referenced_key_id, position)
+                        REFERENCES key_attributes(key_id, position)
+                        ON DELETE CASCADE
+                )
+            """)
+    finally:
+        connection.close()       
+
 if __name__ == "__main__":
     create_projects_table()
     create_business_rules_table()
     create_clarification_questions_table()
     create_clarification_options_table()
     create_database_designs_table()
-    create_attributes_table()
     create_entities_table()
+    create_attributes_table()
     create_entity_keys_table()
     create_key_attributes_table()
     create_relationships_table()
+    create_foreign_keys_table()
+    create_foreign_key_attributes_table()
 
     print(f"Database tables ready in {DATABASE_PATH}")    
