@@ -165,3 +165,39 @@ class Integration(unittest.TestCase):
         url=self.stored()
         self.assertIn(b'?view=normalize',self.web.get(self.path).data)
         self.assertIn(b'?view=diagram',self.web.get(url).data)
+
+    def test_sql_report_bundle(self):
+        import io, zipfile
+        path=self.stored()
+        with patch("design_ai.web.generate") as gen:
+            self.assertIn(b'PostgreSQL script',self.web.get(path+'?view=sql').data)
+            self.assertIn(b'CREATE TABLE',self.web.get(path+'?view=script').data)
+            self.assertIn(b'PROMPT 3',self.web.get(path+'?view=report').data)
+            archive=zipfile.ZipFile(io.BytesIO(self.web.get(path+'?view=bundle').data))
+            self.assertIsNone(archive.testzip())
+            self.assertTrue({'physical.drawio','logical.drawio','postgres.sql','report.html','requirements.json','review.json'}<=set(archive.namelist()))
+            gen.assert_not_called()
+
+    def test_schema_versions(self):
+        path=self.stored()
+        with closing(database.get_connection()) as db,db:
+            db.execute("UPDATE design_exports SET schema_version=1")
+        self.assertIn(b'uq_active_copy',self.web.get(path).data)
+        with closing(database.get_connection()) as db,db:
+            db.execute("UPDATE design_exports SET schema_version=99")
+        self.assertIn(b'Archived version',self.web.get(path).data)
+
+    def test_archive_restore(self):
+        self.post(self.path+'/manage',{'action':'archive'})
+        self.assertNotIn(b'Open project',self.web.get('/').data)
+        self.assertIn(b'Open project',self.web.get('/?archive=1').data)
+        self.post(self.path+'/manage',{'action':'restore'})
+        self.assertIn(b'Open project',self.web.get('/').data)
+
+    def test_classification(self):
+        from design_ai.review import classify
+        r=classify(dict(self.rule,rule_code='br-03'),True)
+        self.assertEqual((r['rule_type'],r['rule_code']),('O','BR-03'))
+        for field in ('source','rule_type','rule_code'):
+            with self.assertRaises(ValueError):classify({**self.rule,field:'unknown'},True)
+        self.assertEqual(database.get_clarification_questions(1)[0]['related_br'],'BR-03')

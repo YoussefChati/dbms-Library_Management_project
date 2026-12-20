@@ -55,7 +55,7 @@ def read_design_input(connection, project_id):
             affected_components,
             rationale,
             design_effect,
-            implementation
+            implementation, component, mechanisms
         FROM business_rules
         WHERE project_id = ?
           AND UPPER(TRIM(rule_code)) != 'SAMPLE-01'
@@ -67,6 +67,9 @@ def read_design_input(connection, project_id):
             "Generate business rules before creating a design."
         )
 
+    if len({r['rule_code'].strip().upper() for r in rules})!=len(rules):
+        raise DesignNotReadyError("Resolve duplicate business rule codes before generating.")
+    rules=[{**dict(r),"rule_code":r["rule_code"].strip().upper()} for r in rules]
     # Retrieve clarification questions and answers
     questions = database.fetch_clarification_questions(
         connection,

@@ -1,18 +1,20 @@
 {% set pid = url_for('view_project',project_id=project_id) %}
 {% set did = design_id if design_id else (history[0].design_id if history else none) %}
 {% set saved = url_for('show_design',project_id=project_id,design_id=did) if did else '' %}
-{% set done = [true, rules or did, (not blocked if not design_id else not changed), did, false, false] %}
+{% set done = [true, rules or did, (not blocked if not design_id else not changed), did, false, false, false, false] %}
 {% set items = [
  ('Requirements','brief',pid+'#brief','M6 3H15L19 7V21H6Z M9 11H16M9 15H15M14 3V8H19'),
  ('Rules','rules',pid+'#rules','M3 6L5 8L9 4M11 6H21M3 13L5 15L9 11M11 13H21M11 20H21'),
  ('Clarify','questions',pid+'#questions' if rules or did else '','M3 4H21V17H10L5 21V17H3Z M10 9C10 6 15 6 14 9L12 11M12 14H12.1'),
  ('Schema','design',saved or (pid+'#versions' if not blocked else ''),'M3 5H21V20H3Z M3 10H21 M3 15H21 M10 10V20'),
  ('Normalize','normalize',saved+'?view=normalize' if did else '','M3 7L12 3L21 7L12 11Z M3 12L12 16L21 12M3 17L12 21L21 17'),
- ('ER diagram','diagram',saved+'?view=diagram' if did else '','M8 2H16V8H8Z M2 16H9V22H2Z M15 16H22V22H15Z M12 8V12M5 16V12H19V16')
+ ('ER diagram','diagram',saved+'?view=diagram' if did else '','M8 2H16V8H8Z M2 16H9V22H2Z M15 16H22V22H15Z M12 8V12M5 16V12H19V16'),
+ ('SQL','sql',saved+'?view=sql' if did else '','M7 5L2 12L7 19M17 5L22 12L17 19M14 3L10 21'),
+ ('Export','report',saved+'?view=report' if did else '','M12 3V16M6 10L12 16L18 10M3 16V21H21V16')
 ] %}
 <div class="steps" role="navigation" aria-label="Project steps">
 {% for title,key,href,path in items %}
-{% set state='Saved' if done[loop.index0] else ('Available' if href else 'Locked') %}
+{% set state='Viewed' if did and key in session.get('seen_'~did,[]) else 'Saved' if done[loop.index0] else ('Available' if href else 'Locked') %}
 <a data-step="{{ key }}" {% if href %}href="{{ href }}"{% else %}aria-disabled="true" title="Complete the previous steps to unlock {{ title }}"{% endif %} class="{{ 'current' if view==key }}">
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ path }}"/></svg>
 <span><small>{{ '%02d'|format(loop.index) }} · {{ state }}</small>{{ title }}</span></a>

@@ -1,0 +1,4 @@
+{% set linked=coverage|selectattr('explicit')|list|length %}
+<h2>Rule traceability</h2><p>{{ linked }} of {{ coverage|length }} rules have a recorded link. Links describe design intent. Suggested matches require confirmation.</p>
+<div class="scroll"><table class="wrap"><tr><th>Rule</th><th>Recorded components</th><th>Suggestions</th></tr>
+{% for item in coverage %}<tr><td><b>{{ item.code }}</b><br>{{ item.statement }}</td><td>{% for section,name,reason in item.explicit %}<b>{{ section|replace('_',' ') }} · {{ name }}</b><br>{{ reason }}<br>{% else %}<span class="chip warn">Coverage unverified</span>{% endfor %}</td><td>{{ item.suggested|join(', ') or '—' }}</td></tr>{% endfor %}</table></div>

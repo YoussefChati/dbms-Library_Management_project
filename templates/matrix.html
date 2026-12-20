@@ -1,0 +1,2 @@
+<div class="scroll"><table><tr><th>Relation</th>{% for role in design.roles %}<th>{{ role.name }}</th>{% endfor %}</tr>
+{% for e in design.entities %}<tr><td>{{ e.name }}</td>{% for role in design.roles %}<td>{{ role.permissions|selectattr('entity','eq',e.name)|map(attribute='privilege')|sort|join(' · ') or '—' }}</td>{% endfor %}</tr>{% endfor %}</table></div>

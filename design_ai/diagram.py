@@ -3,7 +3,26 @@ from xml.etree import ElementTree as ET
 import re
 
 def diagram(d,original,physical):
+    d=d.model_copy(deep=True)
     tables={e.name:e for e in d.entities}
+    # Two independent 1:N links can describe a single pure M:N bridge.
+    if not physical:
+        for entity in d.entities:
+            pair=[f for f in d.foreign_keys if f.child==entity.name]
+            if len(pair)!=2 or pair[0].parent==pair[1].parent or any(f.parent==entity.name for f in d.foreign_keys): continue
+            union={c for f in pair for c in f.child_columns}
+            if union!={a.name for a in entity.attributes} or not any(set(k.columns)==union for k in entity.keys): continue
+            rr=[r for r in d.relationships if r.name in [f.relationship for f in pair]]
+            if len(rr)!=2 or any((r.source_max,r.target_max)!=('1','N') for r in rr): continue
+            r,s=rr
+            r.source,r.target=r.source,s.source
+            r.source_min,r.target_min=s.target_min,r.target_min
+            r.source_max='N'
+            r.name=entity.name+' association'
+            r.description=f'{r.source} and {r.target} are associated through {entity.name}.'
+            r.rationale='Both parent references identify each pair. The junction converts M:N into two 1:N relationships.'
+            d.relationships.remove(s)
+            for f in pair: f.relationship=r.name
     rels={r.name:r for r in d.relationships}
     many={r.name for r in d.relationships if r.source_max==r.target_max=="N"}
     junctions={f.child for f in d.foreign_keys if f.relationship in many}
@@ -22,7 +41,8 @@ def diagram(d,original,physical):
             body=rule['statement']+' '+str(rule.get('affected_components',''))
             if all(any(t.rstrip('s') in body.lower() for t in group) for group in topics):
                 matches.append(rule['rule_code']+' · '+rule['statement'])
-        edges.append(dict(a=a,b=b,left=str(lo)+hi,right=str(low)+high,name=r.name,
+        card='M:N' if hi==high=='N' else ('1:1' if hi==high else '1:N')
+        edges.append(dict(a=a,b=b,card=card,left=str(lo)+hi,right=str(low)+high,name=r.name,
                           explanation=r.description+' '+r.rationale,mapping=links,rules=matches))
     for r in d.relationships:
         keys=[f for f in d.foreign_keys if f.relationship==r.name]
@@ -74,6 +94,6 @@ def drawio(data):
     for i,e in enumerate(data['edges']):
         style=f"edgeStyle=orthogonalEdgeStyle;html=0;startArrow={markers[e['left']]};endArrow={markers[e['right']]};"
         cell=ET.SubElement(root,'mxCell',id='e'+str(i),source='t_'+e['a'],target='t_'+e['b'],
-                           edge='1',parent='1',value=e['name'],style=style)
+                           edge='1',parent='1',value=e['name']+' '+e['card'],style=style)
         ET.SubElement(cell,'mxGeometry',relative='1',**{'as':'geometry'})
     return ET.tostring(doc,encoding='utf-8',xml_declaration=True)

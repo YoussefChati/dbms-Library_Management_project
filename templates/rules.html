@@ -1,0 +1,3 @@
+<div class="scroll"><table class="wrap"><thead><tr><th>BR-ID</th><th>Type</th><th>Rule statement</th><th>ER</th><th>Implementation tip</th><th>Rationale</th><th>Source</th></tr></thead><tbody>
+{% for r in rules %}<tr data-source="{{ r.source_label }}"><td>{{ r.rule_code }}</td><td>{{ r.rule_type }}</td><td>{{ r.statement }}<details><summary>Impact</summary>{{ r.affected_components }} · {{ r.design_effect }}</details></td><td>{{ r.component }}{{ '*' if r.estimated }}</td><td><b>{{ r.mechanisms }}</b><br>{{ r.implementation }}</td><td>{{ r.rationale }}</td><td><span class="chip">{{ {'Explicit':'◆','Inferred':'◇','Clarified':'✓'}.get(r.source_label,'·') }} {{ r.source_label }}</span><p>{{ r.source_detail }}</p></td></tr>{% endfor %}
+</tbody></table></div>

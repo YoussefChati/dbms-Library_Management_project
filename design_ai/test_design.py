@@ -135,3 +135,35 @@ class RelationshipTests(unittest.TestCase):
         self.fk.child_columns=["invalid_column"]
         with self.assertRaisesRegex(ValueError,"Unknown column"):
             generate(self.payload,self.client)
+
+class Integrity(unittest.TestCase):
+    def test_readonly(self):
+        p,d=example()
+        d.roles[1].permissions[0].privilege='INSERT'
+        with self.assertRaisesRegex(ValueError,'Read-only'):validate(d.model_dump(),p)
+
+    def test_mandatory(self):
+        p,d=example()
+        next(a for e in d.entities if e.name=='borrowings' for a in e.attributes if a.name=='copy_id').nullable=True
+        with self.assertRaisesRegex(ValueError,'Mandatory'):validate(d.model_dump(),p)
+
+    def test_pair(self):
+        p,d=example()
+        e=next(e for e in d.entities if e.name=='book_authors')
+        e.keys[0].columns=['author_id']
+        with self.assertRaisesRegex(ValueError,'Junction'): validate(d.model_dump(),p)
+
+    def test_expression(self):
+        from .sql import expression
+        self.assertIsNone(expression('foo; DELETE FROM demo',{'foo'}))
+        self.assertIsNone(expression('foo IS NOT NULL -- comment',{'foo'}))
+        self.assertEqual(expression('foo IS NULL',{'foo'}),'"foo" IS NULL')
+
+    def test_audit(self):
+        from .generate import reconcile_links
+        p,d=example()
+        d.foreign_keys[4].relationship='bad'
+        audit=[]
+        reconcile_links(d,audit)
+        self.assertEqual(len(audit),1)
+        self.assertIn('bad',audit[0])

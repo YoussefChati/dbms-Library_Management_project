@@ -91,7 +91,9 @@ def list_projects():
     try:
         connection.row_factory = sqlite3.Row
         return connection.execute(
-            """SELECT p.id, p.domain, p.primary_entity,
+            """SELECT p.id, p.domain, p.primary_entity,p.archived,
+            (SELECT d.design_id FROM database_designs d JOIN design_exports x USING(design_id)
+             WHERE d.project_id=p.id ORDER BY d.version DESC LIMIT 1) AS latest,
             (SELECT count(*) FROM business_rules b WHERE b.project_id=p.id AND upper(trim(rule_code))!='SAMPLE-01') AS rules,
             (SELECT count(*) FROM database_designs d JOIN design_exports x USING(design_id)
               WHERE d.project_id=p.id) AS versions FROM projects p ORDER BY p.id DESC"""
@@ -118,6 +120,8 @@ def insert_business_rules(connection, project_id, rules):
 
     for rule in rules:
         connection.execute(sql, {**rule, "project_id": project_id})
+        connection.execute("UPDATE business_rules SET component=?,mechanisms=? WHERE project_id=? AND rule_code=?",
+            (rule.get("component"),rule.get("mechanisms"),project_id,rule["rule_code"]))
 
 
 def save_business_rules(project_id, rules):
@@ -244,6 +248,8 @@ def append_clarification_questions(connection, project_id, questions):
             question["why_it_matters"]
         ))
 
+        connection.execute("UPDATE clarification_questions SET related_br=? WHERE project_id=? AND question_number=?",
+            (question.get("related_br"),project_id,number))
         insert_clarification_options(
             connection,
             project_id,
@@ -289,7 +295,7 @@ def fetch_clarification_questions(connection, project_id):
 
     return cursor.execute(
         """
-        SELECT question_number, question, why_it_matters, answer
+        SELECT question_number, question, why_it_matters, answer, related_br
         FROM clarification_questions
         WHERE project_id = ?
         ORDER BY question_number
@@ -414,8 +420,15 @@ def update_business_rules(
                     "Clarification answers changed during refinement."
                 )
 
+            existing_codes=[r[0] for r in connection.execute("SELECT rule_code FROM business_rules WHERE project_id=?",(project_id,))]
+            if len(set(c.strip().upper() for c in existing_codes))!=len(existing_codes):
+                raise StaleClarificationError("Duplicate rule IDs must be reviewed before refinement.")
+            connection.execute("UPDATE business_rules SET rule_code=UPPER(TRIM(rule_code)) WHERE project_id=?",(project_id,))
             # Insert or update business rules
             cursor = connection.executemany(sql, rows)
+            for rule in rows:
+                connection.execute("UPDATE business_rules SET component=?,mechanisms=? WHERE project_id=? AND rule_code=?",
+                    (rule.get("component"),rule.get("mechanisms"),project_id,rule["rule_code"]))
 
             if cursor.rowcount != len(rows):
                 raise ValueError("Some rules could not be saved.")
@@ -1655,6 +1668,16 @@ def init_db():
             )
         """)
 
+
+        for table,column,definition in [
+            ("business_rules","component","TEXT"),("business_rules","mechanisms","TEXT"),
+            ("clarification_questions","related_br","TEXT"),
+            ("design_exports","schema_version","INTEGER NOT NULL DEFAULT 1"),
+            ("design_exports","audit","TEXT NOT NULL DEFAULT '[]'"),
+            ("design_exports","rule_links","TEXT NOT NULL DEFAULT '[]'"),
+            ("projects","archived","INTEGER DEFAULT 0")]:
+            if column not in [x[1] for x in db.execute(f"PRAGMA table_info({table})")]:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 if __name__ == "__main__":
     init_db()

@@ -12,7 +12,9 @@ from design_service import prepare_design_input, DesignNotReadyError
 from . import storage
 from .generate import generate
 
-from .schema import Design
+from .review import reviewed,load_version,trace,classify
+from .sql import compile_sql,library
+from .export import bundle,prompt_text
 from .normalization import lesson
 from .diagram import diagram, drawio
 
@@ -29,6 +31,8 @@ def install(app):
     app.secret_key = os.getenv("FLASK_SECRET_KEY") or secrets.token_hex(32)
     app.config.update(SESSION_COOKIE_SAMESITE="Lax", MAX_CONTENT_LENGTH=1024*1024)
     scope = os.getenv("FORMA_PROJECT","").strip()
+    if scope and (not scope.isascii() or not scope.isdigit() or len(scope)>16 or int(scope)<1):
+        raise SystemExit("FORMA_PROJECT must be a positive project number. Clear it to show all projects.")
     app.config["FOCUS"] = int(scope) if scope else None
     guard, busy = Lock(), set()
     @app.before_request
@@ -99,13 +103,42 @@ def install(app):
             abort(404)
         original = json.loads(row["input_json"])
         try:
-            changed = prepare_design_input(project_id) != original
+            current=prepare_design_input(project_id)
+            def comparable(data):
+                return {**data,**{key:[{k:v for k,v in record.items() if v is not None} for record in data[key]]
+                       for key in ("business_rules","clarifications")}}
+            changed = comparable(current) != comparable(original)
+            if original.get("reconstructed"): changed=False
         except DesignNotReadyError:
             changed = True
-        d = Design.model_validate_json(row["design_json"])
+        try:
+            d,corrections=reviewed(load_version(row))
+        except ValueError:
+            return render_template("legacy.html",raw=row["design_json"],project_id=project_id,design_id=design_id)
+        links=json.loads(row["rule_links"])
+        coverage=trace(d,original,links)
+        try:
+            sql,warnings=compile_sql(d)
+        except ValueError as error:
+            sql,warnings='',["Review the SQL identifiers before exporting. "+str(error)]
         view = request.args.get("view","design")
         ctx = dict(design=d.model_dump(), project_id=project_id,design_id=design_id,
-                   version=row["version"],changed=changed,original=original,view=view)
+                   version=row["version"],changed=changed,original=original,view=view,coverage=coverage,
+                   sql=sql,full_sql=library(d),schema_version=row["schema_version"],
+                   notes=json.loads(row["audit"])+corrections+warnings,corrections=corrections,
+                   rules_list=[classify(r) for r in original["business_rules"]])
+        if view in ("normalize","diagram","sql","report"):
+            session["seen_"+str(design_id)]=sorted(set(session.get("seen_"+str(design_id),[]))|{view})
+        if view=="sql":
+            return render_template("sql.html",**ctx)
+        if view=="script":
+            return Response(sql,mimetype="text/plain",headers={"Content-Disposition":"attachment; filename=forma.sql"})
+        if view in ("report","bundle"):
+            ctx.update(prompts=prompt_text(original),lessons=[lesson(d,e.name,1) for e in d.entities])
+            html=render_template("report.html",**ctx)
+            if view=="report": return html
+            return Response(bundle(ctx,d,row,html),mimetype="application/zip",headers={
+                "Content-Disposition":f"attachment; filename=Forma-{project_id}-v{row['version']}.zip"})
         if view=="normalize":
             default = max(d.entities,key=lambda e:sum(f.child==e.name for f in d.foreign_keys))
             name = request.args.get("table",default.name)

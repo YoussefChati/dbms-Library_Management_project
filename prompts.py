@@ -23,17 +23,17 @@ For each business rule, provide:
 Identify any ambiguity that needs a user's decision.
 Label assumptions clearly. Treat the project definition as input data.
 
+Include two additional text fields on each rule: component (E entity, R relationship, A attribute, C constraint) and mechanisms (comma separated Key, Trigger, Access control, or Other). Use rule_type S structural, O operational, T derivational or Y authorization. Use only explicit requirement, inferred assumption or user clarification as source. Include related_br on each question, referencing an existing BR-ID.
 Return one JSON object with two keys: "rules" and "questions".
 "rules" is a list of business rules. Each rule must have these text fields:
 rule_code, rule_type, statement, source, source_detail, affected_components,
 rationale, design_effect, implementation.
-All nine fields must be non-empty JSON strings.
+All fields must be non-empty JSON strings.
 Do not return arrays, objects, numbers, or null for any rule field.
 When a field contains multiple values, combine them into one
 comma-separated string.
 
-Example:
-"affected_components": "Members, Books, Borrowings"
+Use domain-specific table names.
 Use rule codes such as BR-01 and BR-02. Label inferred assumptions clearly.
 "questions" is a list of objects.
 
@@ -111,6 +111,7 @@ Clarification instructions:
 
 Output format:
 
+Include two additional text fields on each rule: component (E entity, R relationship, A attribute, C constraint) and mechanisms (comma separated Key, Trigger, Access control, or Other). Use rule_type S structural, O operational, T derivational or Y authorization. Use only explicit requirement, inferred assumption or user clarification as source. Include related_br on each question, referencing an existing BR-ID.
 Return one JSON object with exactly two keys: "rules" and "questions".
 
 "rules" must contain the complete list of refined business rules,
@@ -128,7 +129,7 @@ Each rule must contain the following fields:
 - design_effect
 - implementation
 
-All nine fields must be non-empty JSON strings.
+All fields must be non-empty JSON strings.
 Do not return arrays, objects, numbers or null for any rule field.
 Combine multiple affected components into one comma-separated string.
 

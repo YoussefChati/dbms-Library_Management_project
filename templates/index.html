@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block main %}
 <div class="row homehead"><div><small>Database design studio</small><h1>Projects</h1></div>
-{% if not focus %}<button onclick="document.querySelector('dialog').showModal()">＋ New project</button>{% endif %}</div>
+{% if not focus %}<a href="{{ '/' if request.args.get('archive') else '/?archive=1' }}">{{ 'Active projects' if request.args.get('archive') else 'Archive' }}</a><button onclick="document.querySelector('dialog').showModal()">＋ New project</button>{% endif %}</div>
 {% if projects %}{% set recent=projects[0] %}<section class="spot">
-<div class="spottext"><small>{{ 'Current project' if focus else 'Newest project' }} &nbsp; / &nbsp; {{ '%02d'|format(recent.id) }}</small><h2>{{ recent.domain }}</h2>
-<p>{{ recent.primary_entity }} &nbsp; · &nbsp; {{ recent.rules }} rules &nbsp; · &nbsp; {{ recent.versions }} saved designs</p>
+<div class="spottext"><small>{{ 'Current project' if focus else 'Newest project' }} &nbsp; / &nbsp; {{ '%02d'|format(recent.id) }}</small><h2>{{ recent.domain.split(' (')[0] }}</h2>
+<p>{{ recent.primary_entity }} &nbsp; · &nbsp; {{ recent.rules }} rule{{ "s" if recent.rules!=1 }} &nbsp; · &nbsp; {{ recent.versions }} saved design{{ "s" if recent.versions!=1 }}</p>
 <a class="btn" href="/projects/{{ recent.id }}">Open project &nbsp; →</a>
 {% if recent.versions %}<a href="/projects/{{ recent.id }}#versions" class="history">View history</a>{% endif %}</div>
 {% else %}<section class="spot"><div class="spottext"><small>Getting started</small><h2>Design your first database</h2><p>Start with your requirements. Develop the rules, inspect the tables and trace how they connect.</p></div>{% endif %}
@@ -20,13 +20,18 @@
 </g>{% endfor %}
 <g transform="matrix(.94 .44 -1 .45 184 53)" fill="#07705f"><rect width="95" height="76" rx="7"/><g fill="#c1ffed"><rect x="8" y="8" width="79" height="13"/>{% for y in [29,45,61] %}<rect x="9" y="{{y}}" width="16" height="7"/><rect x="32" y="{{y}}" width="54" height="7"/>{% endfor %}</g></g></svg>
 </section>
+{% if projects and projects[0].latest %}
+{% set last='/projects/'~projects[0].id~'/designs/'~projects[0].latest %}
+<h2>Continue working</h2><div class="quick">
+{% for dest,title,text in [('design','Schema','Inspect keys and access'),('normalize','Normalization','Follow each dependency'),('diagram','ER diagram','Explore relationships'),('sql','SQL','Review the script'),('report','Export','Get the report and files')] %}<a class="card" href="{{ last }}?view={{ dest }}"><small>0{{ loop.index+3 }} &nbsp; →</small><h3>{{ title }}</h3><p>{{ text }}</p></a>{% endfor %}</div>
+{% endif %}
 {% if not focus and projects %}
 <div class="row"><h2>All projects <small>{{ projects|length }}</small></h2>
 {% if projects|length>1 %}<input type="search" placeholder="Search projects…" aria-label="Search projects" id="search"><select aria-label="Filter projects" id="filter"><option value="">All stages</option><option>Draft</option><option>In review</option><option>Designed</option></select>{% endif %}</div>
 <div class="grid">{% for p in projects %}{% set stage='Designed' if p.versions else 'In review' if p.rules else 'Draft' %}
 <a class="card project" data-stage="{{ stage }}" href="/projects/{{ p.id }}"><div class="row"><small>Project {{ '%02d'|format(p.id) }}</small><span class="chip">{{ stage }}</span></div>
-<h3>{{ p.domain }}</h3><p>Primary entity · {{ p.primary_entity }}</p>
-<footer>{{ p.rules }} rules · {{ p.versions }} version{{ '' if p.versions==1 else 's' }} <b class="right">Open ↗</b></footer></a>
+<h3>{{ p.domain.split(' (')[0] }}</h3><p>Primary entity · {{ p.primary_entity }}</p>
+<footer>{{ p.rules }} rule{{ "s" if p.rules!=1 }} · {{ p.versions }} version{{ '' if p.versions==1 else 's' }} <b class="right">Open ↗</b></footer></a>
 {% else %}<p>{{ 'Project unavailable. Check the selected project number.' if focus else 'Create your first project to get started.' }}</p>{% endfor %}</div>
 <p id="empty" hidden>No matching projects. Try another search or stage.</p>
 {% endif %}

@@ -24,7 +24,7 @@ def versions(project_id):
 def load(project_id, design_id):
     with closing(database.get_connection()) as db:
         db.row_factory = sqlite3.Row
-        return db.execute("""SELECT d.version, x.input_json, x.design_json
+        return db.execute("""SELECT d.version, x.input_json, x.design_json,x.schema_version,x.audit,x.rule_links
             FROM database_designs d JOIN design_exports x USING(design_id)
             WHERE d.project_id=? AND d.design_id=?""",(project_id, design_id)).fetchone()
 
@@ -116,5 +116,6 @@ def save(project_id, payload, proposal):
                 insert("report_attributes",report_id=rid,design_id=v,entity_id=entities[a.entity],
                        attribute_id=attrs[a.entity,a.column],attribute_role=a.role,position=positions[a.role])
         insert("design_exports",design_id=v,input_json=json.dumps(payload,ensure_ascii=False),
-               design_json=d.model_dump_json())
+               design_json=d.model_dump_json(),schema_version=2,
+               audit=json.dumps(getattr(proposal,"_audit",[])),rule_links=json.dumps(getattr(proposal,"_links",[])))
         return v

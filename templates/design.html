@@ -7,15 +7,24 @@
 {% endmacro %}
 {% block main %}
 <div class="row"><a class="btn" href="?view=normalize">Explore normalization →</a><a class="quiet" href="{{ url_for('export_design',project_id=project_id,design_id=design_id) }}">Export JSON ↓</a></div>
-<h1>{{ original.project.domain }}</h1><p>{{ design.summary }}</p>
+<h1>{{ original.project.domain.split(' (')[0] }}</h1><p>{{ design.summary }}</p>
 {% if changed %}<aside class="bar">Project requirements have changed since this version was saved.</aside>{% endif %}
-<div class="tabs" data-tabs>{% for k,rows in design.items() if k!='summary' %}<a href="#{{ k }}">{{ k.replace('_',' ')|title }} · {{ rows|length }}</a>{% endfor %}<a href="#inputs">Original inputs</a></div>
+{% if corrections %}<details><summary>Participation review · {{ corrections|length }} adjustments to this view</summary><p>The original JSON is unchanged.</p>{% for note in corrections %}<p>{{ note }}</p>{% endfor %}</details>{% endif %}
+<div class="tabs" data-tabs>{% for k,rows in design.items() if k!='summary' %}<a href="#{{ k }}">{{ k.replace('_',' ')|title }} · {{ rows|length }}</a>{% endfor %}<a href="#trace">Traceability</a><a href="#inputs">Original inputs</a></div>
 {% for k,rows in design.items() if k!='summary' %}
 <section id="{{ k }}"><div class="row"><h2>{{ k.replace('_',' ')|title }}</h2>{% if rows %}<button class="quiet" onclick="const ds=this.closest('section').querySelectorAll('details');const open=[...ds].some(d=>!d.open);for(const d of ds)d.open=open">Expand / collapse all</button>{% endif %}</div>
+{% if k=='roles' %}{% include 'matrix.html' %}{% endif %}
+{% if k!='entities' and rows %}<div class="scroll"><table class="wrap"><tr><th>Name</th><th>Mapping</th><th>Reason</th></tr>{% for obj in rows %}<tr><td>{{ obj.name }}</td><td>
+{% if k=='relationships' %}{{ obj.source }} ({{ obj.source_min }}…{{ obj.source_max }}) ↔ {{ obj.target }} ({{ obj.target_min }}…{{ obj.target_max }})<br>{{ 'Junction table for M:N' if obj.source_max==obj.target_max=='N' else 'Direct FK on the referencing table' }}
+{% elif k=='foreign_keys' %}{{ obj.child }} ({{ obj.child_columns|join(', ') }}) → {{ obj.parent }} · {{ obj.parent_key }}
+{% elif k=='constraints' %}{{ obj.entity }} · {{ obj.method }}<br>{{ obj.condition or obj.kind }}<br>{% for l in obj.rules %}<span class="chip">{{ l.rule_code }}</span>{% endfor %}
+{% elif k=='indexes' %}{{ obj.entity }} · {{ obj.method }} ({{ obj.columns|map(attribute='column')|join(', ') }})
+{% elif k=='operations' %}{% for s in obj.steps %}{{ loop.index }}. {{ s.action }} {{ s.entity }}<br>{% endfor %}
+{% elif k=='reports' %}{{ obj.calculation }}{% else %}{{ obj.description }}{% endif %}</td><td>{{ obj.rationale }}</td></tr>{% endfor %}</table></div>{% endif %}
 {% for row in rows %}<details {% if loop.first %}open{% endif %}><summary>{{ row.name }} {% if k=='entities' %}<small>{{ row.attributes|length }} columns</small>{% elif k=='foreign_keys' %}<small>{{ row.child }} → {{ row.parent }}</small>{% endif %}</summary>
 {% if k=='entities' %}<p>{{ row.description }}</p><div class="scroll"><table><thead><tr><th>Column</th><th>Type</th><th>Key</th><th>Nullable</th></tr></thead><tbody>
 {% for a in row.attributes %}<tr><td>{{ a.name }}</td><td>{{ a.data_type }}</td><td>{% for key in row['keys'] if a.name in key.columns %}{{ 'PK' if key.kind=='PRIMARY' else 'AK' }} {% endfor %}{% for fk in design.foreign_keys if fk.child==row.name and a.name in fk.child_columns %}FK → {{ fk.parent }} {% endfor %}</td><td>{{ 'Yes' if a.nullable else 'No' }}</td></tr>{% endfor %}
 </tbody></table></div><details><summary>Column details and design decisions</summary>{{ show(row) }}</details>
 {% else %}{{ show(row) }}{% endif %}</details>{% else %}<p>No entries in this version.</p>{% endfor %}</section>
-{% endfor %}<section id="inputs"><h2>Original requirements and answers</h2><div class="panel">{{ show(original) }}</div></section>
+{% endfor %}<section id="trace">{% include 'coverage.html' %}</section><section id="inputs"><h2>Original requirements and answers</h2><div class="panel">{{ show(original) }}</div></section>
 {% endblock %}

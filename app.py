@@ -1,6 +1,9 @@
 from flask import Flask, render_template, request, abort, redirect, url_for
 from database import get_project, save_project, create_projects_table, list_projects, get_business_rules, get_clarification_questions, save_clarification_answer, update_business_rules, save_initial_analysis, get_clarification_options, build_clarification_fingerprint, StaleClarificationError
 import json
+from design_ai.review import classify
+from flask import flash
+from contextlib import closing
 from openai import OpenAI
 from prompts import build_rule_refinement_prompt, build_business_rules_prompt
 import re
@@ -42,7 +45,7 @@ def request_rules(prompt):
 @app.get("/")
 def home():
     focus = app.config["FOCUS"]
-    projects = [p for p in list_projects() if focus is None or p["id"] == focus]
+    projects = [p for p in list_projects() if (p["id"] == focus if focus else bool(p["archived"]) == (request.args.get("archive")=="1"))]
     return render_template("index.html", fields = PROJECT_FIELDS, projects = projects,)
 
 @app.post("/review")
@@ -76,7 +79,7 @@ def view_project(project_id):
         fields = PROJECT_FIELDS,
         answers = project,
         project_id = project_id,
-        rules = get_business_rules(project_id),
+        rules = [classify(r) for r in get_business_rules(project_id) if r["rule_code"].upper()!="SAMPLE-01"],
         questions = get_clarification_questions(project_id),
         options = get_clarification_options(project_id),
         **review_data(project_id),
@@ -141,7 +144,7 @@ def generate_project_rules(project_id):
     rules = get_business_rules(project_id)
     questions = get_clarification_questions(project_id)
 
-    if rules or questions:
+    if any(r["rule_code"].upper()!="SAMPLE-01" for r in rules) or questions:
         abort(409, description="This project already has an analysis.")
 
     # Generate the AI prompt and request the analysis
@@ -199,6 +202,7 @@ def generate_project_rules(project_id):
 
                 abort(422, description=f"Invalid rule field: {field}")
 
+        normalize_rule(rule)
         # Prevent duplicate rule codes
         if rule["rule_code"] in codes:
             abort(422, description="Duplicate rule codes.")
@@ -207,6 +211,7 @@ def generate_project_rules(project_id):
 
     # Validate clarification questions
     validate_clarification_questions(generated_questions)
+    related(generated_questions,codes)
 
     # Save rules, questions and options
     try:
@@ -290,7 +295,7 @@ def refine_project_rules(project_id):
     )
 
     # Prepare sets for validation
-    expected_codes = {rule["rule_code"] for rule in rules}
+    expected_codes = {rule["rule_code"].upper() for rule in rules}
     returned_codes = set()
 
     answered_questions = {
@@ -317,8 +322,10 @@ def refine_project_rules(project_id):
             if not isinstance(rule.get(field), str) or not rule[field].strip():
                 abort(422, description=f"Invalid rule field: {field}")
 
+        normalize_rule(rule)
         code = rule["rule_code"]
 
+        normalize_rule(rule)
         # Prevent duplicate rule codes
         if code in returned_codes:
             abort(422, description="Duplicate rule code.")
@@ -351,6 +358,7 @@ def refine_project_rules(project_id):
 
     # Validate additional clarification questions
     validate_clarification_questions(new_questions, questions)
+    related(new_questions,returned_codes)
 
     try:
         update_business_rules(
@@ -410,7 +418,35 @@ def answer_question(project_id, question_number):
     if updated == 0:
         abort(404, description="Question not found.")
 
+    flash("Answer saved")
     return redirect(
         url_for("view_project", project_id=project_id, _anchor="questions"),
         code=303
     )
+
+def normalize_rule(rule):
+    try:
+        rule.update(classify(rule, True))
+    except ValueError as exc:
+        abort(422,description=str(exc))
+
+def related(questions,codes):
+    for q in questions:
+        value=q.get('related_br')
+        if value is None and len(codes)==1: value=next(iter(codes))
+        if not isinstance(value,str) or value.strip().upper() not in codes:
+            abort(422,description="Question refers to an unknown rule.")
+        q['related_br']=value.strip().upper()
+
+@app.post('/projects/<int:project_id>/manage')
+def manage(project_id):
+    if app.config["FOCUS"] is not None: abort(403)
+    project=get_project(project_id)
+    if not project: abort(404)
+    action=request.form.get("action")
+    if action=="duplicate":
+        return redirect(url_for("view_project",project_id=save_project(dict(project))),303)
+    if action not in ("archive","restore"): abort(400)
+    with closing(database.get_connection()) as db,db:
+        db.execute("UPDATE projects SET archived=? WHERE id=?",(int(action=="archive"),project_id))
+    return redirect("/",303)

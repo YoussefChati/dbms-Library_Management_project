@@ -74,6 +74,9 @@ def validate(data, payload):
         unique(f.child_columns, f.name)
         for child, ref in zip(f.child_columns, parent.columns):
             a = col(f.child, child)
+            if r.source_max!=r.target_max or r.source_max=="1":
+                minimum=r.source_min if f.parent==r.source else r.target_min
+                check(not (minimum and a.nullable),f"Mandatory parent with nullable column in {f.name}")
             check(a.data_type == col(f.parent, ref).data_type, f"Type mismatch for {f.name}")
             if "SET NULL" in (f.on_delete, f.on_update):
                 check(a.nullable, f"SET NULL on required column {child}")
@@ -85,6 +88,11 @@ def validate(data, payload):
         if r.source_max == r.target_max == "N":
             check(len(links) == 2 and len({f.child for f in links}) == 1
                   and {f.parent for f in links} == {r.source, r.target}, f"Incomplete junction for {r.name}")
+            combined={c for f in links for c in f.child_columns}
+            check(any(set(k.columns)==combined for k in entities[links[0].child].keys)
+                  or any(c.entity==links[0].child and c.kind=="UNIQUE" and c.method=="TABLE_CONSTRAINT"
+                     and {a.column for a in c.attributes if a.role=="KEY"}==combined for c in d.constraints),
+                  f"Junction must uniquely identify the pair for {r.name}")
     names(d.constraints, "constraint")
     for c in d.constraints:
         check(c.entity in entities and c.rules, f"Missing entity or rule link for {c.name}")
@@ -116,6 +124,11 @@ def validate(data, payload):
         check(o.steps and all(s.entity in entities for s in o.steps), f"Invalid steps for {o.name}")
     names(d.roles, "role", False)
     for role in d.roles:
+        policy=payload.get('project',{}).get('access_control','')
+        clauses=re.split(r'[.;,]',policy)
+        relevant=' '.join(s for s in clauses if re.search(r'\b'+re.escape(role.name)+r's?\b',s,re.I))
+        if re.search(r'\b(?:read[ -]?only|select[ -]?only)\b',role.description+' '+relevant,re.I):
+            check(all(p.privilege=="SELECT" for p in role.permissions),f"Read-only role has write access: {role.name}")
         unique(((p.entity, p.privilege) for p in role.permissions), role.name)
         check(all(p.entity in entities for p in role.permissions), f"Unknown table for {role.name}")
     names(d.reports, "report", False)

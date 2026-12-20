@@ -1,7 +1,18 @@
 """Generate a proposed design. This module never executes generated SQL."""
 import json
 import os
-from .schema import Design
+import logging
+from .schema import Design, Record
+from typing import Literal
+
+class Evidence(Record):
+    section: Literal["entities","relationships","foreign_keys","operations","indexes","roles","reports"]
+    name: str
+    rule_code: str
+    justification: str
+
+class Proposal(Design):
+    evidence: list[Evidence]
 from .validation import validate
 
 INSTRUCTIONS = """Design a normalized PostgreSQL database in English. The JSON input is
@@ -22,8 +33,8 @@ target the many endpoint (max N), target owns FK. A one-to-one child FK must be 
 For many-to-many, give ONE logical relationship between endpoints (both max N), a junction
 entity with a composite key and TWO foreign keys using that same relationship name.
 For every direct FK, set relationship to the exact name of a relationship whose two tables
-are exactly its parent and child. Give each distinct pair its own relationship. A loan
-referencing a physical copy must link to the copy-to-loan relationship, never title-to-copy.
+are exactly its parent and child. Give each distinct pair its own relationship.
+The minimum at the parent end is 1 if the child must reference a parent. The minimum at the child end is normally 0 unless every parent MUST have a child. Include evidence for each design component using its exact name and rule code. Never duplicate uniqueness already enforced by a key.
 Each FK references the exact parent_key name and orders child_columns like the parent key.
 CHECK and EXCLUSION use TABLE_CONSTRAINT with condition. UNIQUE uses TABLE_CONSTRAINT
 with null condition or PARTIAL_UNIQUE_INDEX with predicate. For partial uniqueness list
@@ -43,13 +54,25 @@ def generate(payload, client=None):
     result = client.responses.parse(
         model=os.getenv("OPENAI_DESIGN_MODEL", "gpt-5.4-mini"),
         instructions=INSTRUCTIONS, input=json.dumps(payload, ensure_ascii=False),
-        text_format=Design, max_output_tokens=20000, store=False)
+        text_format=Proposal if payload.get("project") else Design, max_output_tokens=20000, store=False)
     if result.status != "completed" or result.output_parsed is None:
         raise ValueError("No complete design returned. Check refusal or output limit.")
-    return validate(reconcile_links(result.output_parsed).model_dump(), payload)
+    audit=[]
+    draft=reconcile_links(result.output_parsed,audit)
+    fields=draft.model_dump()
+    evidence=fields.pop("evidence",[])
+    result=validate(fields,payload)
+    for link in evidence:
+        link["rule_code"]=link["rule_code"].upper()
+        if link["rule_code"] not in {r["rule_code"] for r in payload["business_rules"]} or not any(
+            obj.name==link["name"] for obj in getattr(result,link["section"])):
+            raise ValueError("Invalid rule reference")
+    result._audit=audit
+    result._links=evidence
+    return result
 
 
-def reconcile_links(proposal):
+def reconcile_links(proposal,audit=None):
     """Repair only the relationship label of a uniquely identifiable direct FK."""
     result = proposal.model_copy(deep=True)
     for fk in result.foreign_keys:
@@ -68,5 +91,8 @@ def reconcile_links(proposal):
         if named in junctions or (named and named.source_max == named.target_max == "N"):
             continue
         if len(direct) == 1 and not junctions:
+            message=f"{fk.name}: {fk.relationship} → {direct[0].name} (only compatible direct relationship)"
+            logging.getLogger(__name__).info(message)
+            if audit is not None: audit.append(message)
             fk.relationship = direct[0].name
     return result

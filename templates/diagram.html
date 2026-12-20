@@ -1,14 +1,16 @@
 {% extends "base.html" %}{% block main %}
-<div class="row"><h1>Crow’s Foot diagram</h1><a class="btn" href="?view=drawio&mode={{ mode }}">Download .drawio ↓</a></div>
+<div class="row"><h1>Crow’s Foot diagram</h1><a href="?view=sql">Continue to SQL →</a><a class="btn" href="?view=drawio&mode={{ mode }}">Download .drawio ↓</a></div>
 <div class="row tools"><div class="tabs">{% for key,label in [('logical','Logical'),('physical','Physical')] %}<a href="?view=diagram&mode={{ key }}" class="{{ 'active' if key==mode }}">{{ label }}</a>{% endfor %}</div>
-<div><button class="quiet" id="minus" aria-label="Zoom out">−</button> <button class="quiet" id="fit">Fit</button> <button class="quiet" id="plus" aria-label="Zoom in">+</button> <button class="quiet" id="reset">Reset</button></div></div>
+<div><button class="quiet" onclick="document.fullscreenElement?document.exitFullscreen():document.querySelector('.maplayout').requestFullscreen()">Fullscreen</button> <button class="quiet" id="minus" aria-label="Zoom out">−</button> <button class="quiet" id="fit">Fit</button> <button class="quiet" id="plus" aria-label="Zoom in">+</button> <button class="quiet" id="reset">Reset</button></div></div>
+<details><summary>Relationship list · {{ graph.edges|length }}</summary>{% for e in graph.edges %}<p><b>{{ e.a }} · {{ e.card }} · {{ e.b }}</b> — {{ e.explanation }}</p>{% endfor %}</details>
 <div class="maplayout"><div class="board"><svg id="map" width="100%" height="100%" aria-label="Entity relationship diagram"></svg></div>
-<div class="panel inspector"><small>{{ graph.edges|length }} relationships</small><label>Inspect connection<select id="pick">{% for e in graph.edges %}<option value="{{ loop.index0 }}">{{ e.name }} · {{ e.a }} → {{ e.b }}</option>{% endfor %}</select></label>
+<div class="panel inspector"><small>{{ graph.edges|length }} relationships</small><label>Inspect connection<select id="pick">{% for e in graph.edges %}<option value="{{ loop.index0 }}">{{ e.card }} · {{ e.a }} → {{ e.b }}</option>{% endfor %}</select></label>
 <div id="info" aria-live="polite"></div></div></div>
 <p>Drag tables to arrange them. Drag the background to pan. Select a connection for its explanation. The export uses the initial layout.</p>
 <p>○ Optional &nbsp; | Required &nbsp; · &nbsp; A bar at the table means one. A fork means many. {% if mode=='physical' %}Junction tables show how many-to-many relationships are stored.{% else %}Many-to-many links combine both foreign keys into a single connection.{% endif %}</p>
 <script>
 (()=>{
+const memory='forma-{{ project_id }}-{{ design_id }}-{{ mode }}';
 const data={{ graph|tojson }},map=document.querySelector('#map'),pick=document.querySelector('#pick'),info=document.querySelector('#info');
 const ns='http://www.w3.org/2000/svg';
 function el(parent,name,attrs={},text=''){const a=document.createElementNS(ns,name);for(const [k,v] of Object.entries(attrs))a.setAttribute(k,v);a.textContent=text;parent.append(a);return a}
@@ -37,6 +39,10 @@ function draw(){
  }else{
  const sign=b.y>a.y?1:-1;y=a.y+(sign>0?a.h:0);v=b.y+(sign>0?0:b.h);x=a.x+a.w*port(a);u=b.x+b.w*port(b);angle=90*sign;end=-angle;d='M'+x+' '+y+' V'+((y+v)/2)+' H'+u+' V'+v
  }
+ if(a!==b && Math.abs(a.x-b.x)>a.w*1.8+120){
+    const sign=u>x?1:-1, lane=13+10*(i%4),lead=34+6*(i%3);
+    d='M'+x+' '+y+' h'+(sign*lead)+' V'+lane+' H'+(u-sign*lead)+' V'+v+' H'+u
+ }
  el(g,'path',{d});el(g,'path',{d,stroke:'transparent','stroke-width':18});marker(g,x,y,angle,e.left);marker(g,u,v,end,e.right);
  el(g,'title',{},e.name);g.onclick=()=>{pick.value=i;inspect()}
  });
@@ -47,12 +53,12 @@ function inspect(){
  function line(tag,t){const p=document.createElement(tag);p.textContent=t;info.append(p)}
  if(!e){line('p','No relationships in this design.');return}
  const range=c=>c[0]+'…'+c[1];
- line('h3',e.name);line('b',e.a+' ('+range(e.left)+') ↔ '+e.b+' ('+range(e.right)+')');line('p',e.explanation);
+ line('h3',e.card+' · '+e.name);line('b',e.a+' ('+range(e.left)+') ↔ '+e.b+' ('+range(e.right)+')');line('p',e.explanation);
  for(const f of e.mapping)line('code',f);
  if(e.rules.length){line('h4','Possible rule matches');for(const r of e.rules)line('p',r)}
 }
 for(const n of data.nodes){
- n.initial=[n.x,n.y];const g=n.box=el(boxes,'g',{class:'node'});
+ n.initial=[n.x,n.y];try{const p=JSON.parse(localStorage.getItem(memory)||'{}')[n.name];if(Array.isArray(p)&&p.length===2&&p.every(Number.isFinite))[n.x,n.y]=p}catch{}const g=n.box=el(boxes,'g',{class:'node'});
  el(g,'rect',{width:n.w,height:n.h,rx:9});el(g,'text',{x:14,y:25,'font-weight':700},n.name);
  n.fields.forEach((f,i)=>{el(g,'text',{x:14,y:55+i*24,class:'key'},f.tag);el(g,'text',{x:66,y:55+i*24},f.name)});
  g.onpointerdown=e=>{e.stopPropagation();start(e,n)}
@@ -61,8 +67,8 @@ function start(e,n){map.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.cli
 map.onpointerdown=e=>{if(e.target===map)start(e,null)};
 map.onpointermove=e=>{if(!drag)return;const k=map.getScreenCTM().a,dx=(e.clientX-drag.x)/k,dy=(e.clientY-drag.y)/k;drag.x=e.clientX;drag.y=e.clientY;
  if(drag.n){drag.n.x+=dx;drag.n.y+=dy;draw()}else{view[0]-=dx;view[1]-=dy;apply()}};
-map.onlostpointercapture=map.onpointerup=map.onpointercancel=()=>drag=null;
-document.querySelector('#reset').onclick=()=>{for(const n of data.nodes)[n.x,n.y]=n.initial;draw();fit()};
+map.onlostpointercapture=map.onpointerup=map.onpointercancel=()=>{if(drag?.n)try{localStorage.setItem(memory,JSON.stringify(Object.fromEntries(data.nodes.map(n=>[n.name,[n.x,n.y]]))))}catch{}drag=null};
+document.querySelector('#reset').onclick=()=>{try{localStorage.removeItem(memory)}catch{}for(const n of data.nodes)[n.x,n.y]=n.initial;draw();fit()};
 document.querySelector('#fit').onclick=fit;document.querySelector('#minus').onclick=()=>zoom(1.25);document.querySelector('#plus').onclick=()=>zoom(.8);
 pick.onchange=inspect;inspect();fit();window.addEventListener('resize',fit);
 })();

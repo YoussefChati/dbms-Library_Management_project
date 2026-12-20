@@ -27,7 +27,7 @@ def lesson(d, name, level):
     pk = next(k.columns for k in e.keys if k.kind=='PRIMARY')
     attrs = {a.name:a for a in e.attributes}
     keys = [set(k.columns) for k in e.keys]
-    # Expand at most one lookup per disjoint FK. Require total, many-to-one joins.
+    # Show every non-prime descriptive field for each disjoint mandatory lookup.
     links, used = [], set()
     for fk in d.foreign_keys:
         if fk.child != name or fk.parent == name:
@@ -46,15 +46,18 @@ def lesson(d, name, level):
             continue
         used.update(cols)
         subset = next((k.columns for k in e.keys if cols < set(k.columns)),None)
-        links.append(dict(parent=parent.name,det=fk.child_columns,ref=target.columns,
-                          field=desc[0],alias=fk.parent+'.'+desc[0].name+' ['+', '.join(fk.child_columns)+']',
+        for field in desc:
+            links.append(dict(parent=parent.name,det=fk.child_columns,ref=target.columns,
+                          field=field,alias=fk.parent+'.'+field.name+' ['+', '.join(fk.child_columns)+']',
                           kind='Partial' if subset else 'Transitive',subset=subset,remove=2 if subset else 3))
     active = [l for l in links if level < l['remove']]
     partial = any(l['remove']==2 for l in active)
     rows = []
-    for i in range(len(links)+1 if links else 2):
+    determinants=list(dict.fromkeys(tuple(l['det']) for l in links))
+    for i in range(max(len(determinants)+1,2)):
         row = {a.name:value(a,i+1) for a in e.attributes}
-        for j, l in enumerate(links):
+        for l in links:
+            j=determinants.index(tuple(l["det"]))
             # Row j+2 repeats just this lookup. No candidate key is contained in it.
             n = 1 if i==j+1 else i+1
             for c in l['det']:

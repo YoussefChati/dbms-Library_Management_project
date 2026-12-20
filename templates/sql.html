@@ -1,0 +1,7 @@
+{% extends 'base.html' %}{% block main %}
+<div class="row"><h1>PostgreSQL script</h1><a class="btn" href="?view=script">Download .sql ↓</a><a href="?view=report">Export report →</a></div>
+<p>Review the script first. Use an empty PostgreSQL database and a dedicated instance with permission to create roles. Role names are shared across databases. Forma never runs the script.</p>
+{% if full_sql %}<div class="bar"><b>Library workflow</b><span>Tables · Roles · Trigger · Sample transactions · 3 reports</span></div>{% endif %}
+<details {% if not full_sql %}open{% endif %}><summary>Review notes · {{ notes|length }}</summary>{% for note in notes %}<p>{{ note }}</p>{% endfor %}</details>
+<button class="quiet" onclick="navigator.clipboard.writeText(document.querySelector('pre').textContent).then(()=>this.textContent='Copied')">Copy script</button>
+<pre>{{ sql }}</pre>{% endblock %}
