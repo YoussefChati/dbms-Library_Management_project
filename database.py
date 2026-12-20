@@ -1495,6 +1495,125 @@ def create_role_permissions_table():
     finally:
         connection.close()
 
+def create_design_reports_table():
+    connection = get_connection()
+
+    try:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS design_reports (
+                report_id INTEGER PRIMARY KEY,
+
+                design_id INTEGER NOT NULL,
+
+                report_name TEXT NOT NULL COLLATE NOCASE
+                    CHECK (length(trim(report_name)) > 0),
+
+                description TEXT NOT NULL
+                    CHECK (length(trim(description)) > 0),
+
+                calculation TEXT NOT NULL
+                    CHECK (length(trim(calculation)) > 0),
+
+                filter_condition TEXT
+                    CHECK (length(trim(filter_condition)) > 0),
+
+                grouping TEXT
+                    CHECK (length(trim(grouping)) > 0),
+
+                output_unit TEXT
+                    CHECK (length(trim(output_unit)) > 0),
+
+                rationale TEXT NOT NULL
+                    CHECK (length(trim(rationale)) > 0),
+
+                UNIQUE (design_id, report_name),
+
+                UNIQUE (report_id, design_id),
+
+                FOREIGN KEY (design_id)
+                    REFERENCES database_designs(design_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
+
+def create_report_attributes_table():
+    connection = get_connection()
+
+    try:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS report_attributes (
+                report_id INTEGER NOT NULL,
+
+                design_id INTEGER NOT NULL,
+
+                entity_id INTEGER NOT NULL,
+
+                attribute_id INTEGER NOT NULL,
+
+                attribute_role TEXT NOT NULL
+                    CHECK (
+                        attribute_role IN (
+                            'INPUT',
+                            'OUTPUT',
+                            'FILTER',
+                            'GROUP_BY',
+                            'ORDER_BY',
+                            'JOIN'
+                        )
+                    ),
+
+                position INTEGER NOT NULL
+                    CHECK (
+                        typeof(position) = 'integer'
+                        AND position > 0
+                    ),
+
+                PRIMARY KEY (
+                    report_id,
+                    attribute_id,
+                    attribute_role
+                ),
+
+                UNIQUE (
+                    report_id,
+                    attribute_role,
+                    position
+                ),
+
+                FOREIGN KEY (report_id, design_id)
+                    REFERENCES design_reports(
+                        report_id,
+                        design_id
+                    )
+                    ON DELETE CASCADE,
+
+                FOREIGN KEY (entity_id, design_id)
+                    REFERENCES entities(
+                        entity_id,
+                        design_id
+                    )
+                    ON DELETE CASCADE,
+
+                FOREIGN KEY (attribute_id, entity_id)
+                    REFERENCES attributes(
+                        attribute_id,
+                        entity_id
+                    )
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
 if __name__ == "__main__":
     create_projects_table()
     create_business_rules_table()
@@ -1520,5 +1639,7 @@ if __name__ == "__main__":
     create_operation_steps_table()
     create_design_roles_table()
     create_role_permissions_table()
+    create_design_reports_table()
+    create_report_attributes_table()
 
     print(f"Database tables ready in {DATABASE_PATH}")    
