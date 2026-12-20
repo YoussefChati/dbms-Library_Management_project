@@ -1196,6 +1196,305 @@ def create_constraint_rule_links_table():
     finally:
         connection.close()
 
+def create_design_indexes_table():
+    connection = get_connection()
+
+    try:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS design_indexes (
+                index_id INTEGER PRIMARY KEY,
+
+                design_id INTEGER NOT NULL,
+
+                entity_id INTEGER NOT NULL,
+
+                index_name TEXT NOT NULL COLLATE NOCASE
+                    CHECK (length(trim(index_name)) > 0),
+
+                index_method TEXT NOT NULL
+                    CHECK (
+                        index_method IN (
+                            'BTREE',
+                            'HASH',
+                            'GIN',
+                            'GIST',
+                            'BRIN',
+                            'SPGIST'
+                        )
+                    ),
+
+                condition_expression TEXT
+                    CHECK (
+                        condition_expression IS NULL
+                        OR length(trim(condition_expression)) > 0
+                    ),
+
+                description TEXT NOT NULL
+                    CHECK (length(trim(description)) > 0),
+
+                rationale TEXT NOT NULL
+                    CHECK (length(trim(rationale)) > 0),
+
+                UNIQUE (design_id, index_name),
+
+                UNIQUE (index_id, entity_id),
+
+                UNIQUE (index_id, design_id),
+
+                FOREIGN KEY (design_id)
+                    REFERENCES database_designs(design_id)
+                    ON DELETE CASCADE,
+
+                FOREIGN KEY (entity_id, design_id)
+                    REFERENCES entities(entity_id, design_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
+def create_index_attributes_table():
+    connection = get_connection()
+
+    try:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS index_attributes (
+                index_id INTEGER NOT NULL,
+
+                entity_id INTEGER NOT NULL,
+
+                attribute_id INTEGER NOT NULL,
+
+                position INTEGER NOT NULL
+                    CHECK (
+                        typeof(position) = 'integer'
+                        AND position > 0
+                    ),
+
+                sort_order TEXT
+                    CHECK (
+                        sort_order IN ('ASC', 'DESC')
+                    ),
+
+                PRIMARY KEY (
+                    index_id,
+                    attribute_id
+                ),
+
+                UNIQUE (
+                    index_id,
+                    position
+                ),
+
+                FOREIGN KEY (index_id, entity_id)
+                    REFERENCES design_indexes(
+                        index_id,
+                        entity_id
+                    )
+                    ON DELETE CASCADE,
+
+                FOREIGN KEY (attribute_id, entity_id)
+                    REFERENCES attributes(
+                        attribute_id,
+                        entity_id
+                    )
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
+def create_design_operations_table():
+    connection = get_connection()
+
+    try:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS design_operations (
+                operation_id INTEGER PRIMARY KEY,
+
+                design_id INTEGER NOT NULL,
+
+                operation_name TEXT NOT NULL COLLATE NOCASE
+                    CHECK (length(trim(operation_name)) > 0),
+
+                description TEXT NOT NULL
+                    CHECK (length(trim(description)) > 0),
+
+                preconditions TEXT NOT NULL
+                    CHECK (length(trim(preconditions)) > 0),
+
+                postconditions TEXT NOT NULL
+                    CHECK (length(trim(postconditions)) > 0),
+
+                requires_transaction INTEGER NOT NULL
+                    CHECK (requires_transaction IN (0, 1)),
+
+                rationale TEXT NOT NULL
+                    CHECK (length(trim(rationale)) > 0),
+
+                UNIQUE (design_id, operation_name),
+
+                UNIQUE (operation_id, design_id),
+
+                FOREIGN KEY (design_id)
+                    REFERENCES database_designs(design_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
+def create_operation_steps_table():
+    connection = get_connection()
+
+    try:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS operation_steps (
+                step_id INTEGER PRIMARY KEY,
+
+                operation_id INTEGER NOT NULL,
+
+                design_id INTEGER NOT NULL,
+
+                entity_id INTEGER NOT NULL,
+
+                step_number INTEGER NOT NULL
+                    CHECK (
+                        typeof(step_number) = 'integer'
+                        AND step_number > 0
+                    ),
+
+                action_type TEXT NOT NULL
+                    CHECK (
+                        action_type IN (
+                            'SELECT',
+                            'INSERT',
+                            'UPDATE',
+                            'DELETE'
+                        )
+                    ),
+
+                description TEXT NOT NULL
+                    CHECK (length(trim(description)) > 0),
+
+                UNIQUE (operation_id, step_number),
+
+                FOREIGN KEY (operation_id, design_id)
+                    REFERENCES design_operations(
+                        operation_id,
+                        design_id
+                    )
+                    ON DELETE CASCADE,
+
+                FOREIGN KEY (entity_id, design_id)
+                    REFERENCES entities(
+                        entity_id,
+                        design_id
+                    )
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
+def create_design_roles_table():
+    connection = get_connection()
+
+    try:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS design_roles (
+                role_id INTEGER PRIMARY KEY,
+
+                design_id INTEGER NOT NULL,
+
+                role_name TEXT NOT NULL COLLATE NOCASE
+                    CHECK (length(trim(role_name)) > 0),
+
+                description TEXT NOT NULL
+                    CHECK (length(trim(description)) > 0),
+
+                rationale TEXT NOT NULL
+                    CHECK (length(trim(rationale)) > 0),
+
+                UNIQUE (design_id, role_name),
+
+                UNIQUE (role_id, design_id),
+
+                FOREIGN KEY (design_id)
+                    REFERENCES database_designs(design_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
+def create_role_permissions_table():
+    connection = get_connection()
+
+    try:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS role_permissions (
+                role_id INTEGER NOT NULL,
+
+                design_id INTEGER NOT NULL,
+
+                entity_id INTEGER NOT NULL,
+
+                privilege TEXT NOT NULL
+                    CHECK (
+                        privilege IN (
+                            'SELECT',
+                            'INSERT',
+                            'UPDATE',
+                            'DELETE'
+                        )
+                    ),
+
+                justification TEXT NOT NULL
+                    CHECK (length(trim(justification)) > 0),
+
+                PRIMARY KEY (
+                    role_id,
+                    entity_id,
+                    privilege
+                ),
+
+                FOREIGN KEY (role_id, design_id)
+                    REFERENCES design_roles(
+                        role_id,
+                        design_id
+                    )
+                    ON DELETE CASCADE,
+
+                FOREIGN KEY (entity_id, design_id)
+                    REFERENCES entities(
+                        entity_id,
+                        design_id
+                    )
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
 if __name__ == "__main__":
     create_projects_table()
     create_business_rules_table()
@@ -1215,5 +1514,11 @@ if __name__ == "__main__":
     create_design_constraints_table()
     create_constraint_attributes_table()
     create_constraint_rule_links_table()
+    create_design_indexes_table()
+    create_index_attributes_table()
+    create_design_operations_table()
+    create_operation_steps_table()
+    create_design_roles_table()
+    create_role_permissions_table()
 
     print(f"Database tables ready in {DATABASE_PATH}")    
