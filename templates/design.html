@@ -1,7 +1,4 @@
 {% extends "base.html" %}
-{% block links %}
-{% for k,rows in design.items() if k!='summary' %}<a href="#{{ k }}">{{ k.replace('_',' ')|title }} · {{ rows|length }}</a>{% endfor %}
-{% endblock %}
 {% macro show(value) %}
 {% if value is mapping %}<dl>{% for key,v in value.items() if v is not none %}<dt>{{ key.replace('_',' ')|capitalize }}</dt><dd>{{ show(v) }}</dd>{% endfor %}</dl>
 {% elif value is string %}{{ value }}
@@ -9,13 +6,16 @@
 {% else %}{{ value }}{% endif %}
 {% endmacro %}
 {% block main %}
-<small>PostgreSQL / {% if version %}Saved version {{ version }}{% else %}Offline example · hand-built{% endif %}</small>
-<h1>Design review</h1><p>{{ design.summary }}</p>
+<div class="row"><a class="btn" href="?view=normalize">Explore normalization →</a><a class="quiet" href="{{ url_for('export_design',project_id=project_id,design_id=design_id) }}">Export JSON ↓</a></div>
+<h1>{{ original.project.domain }}</h1><p>{{ design.summary }}</p>
 {% if changed %}<aside class="bar">Project requirements have changed since this version was saved.</aside>{% endif %}
-{% if version %}<a href="{{ url_for('export_design',project_id=project_id,design_id=design_id) }}">Download JSON ↓</a>
-<details><summary>Original requirements and answers</summary>{{ show(original) }}</details>{% endif %}
+<div class="tabs" data-tabs>{% for k,rows in design.items() if k!='summary' %}<a href="#{{ k }}">{{ k.replace('_',' ')|title }} · {{ rows|length }}</a>{% endfor %}<a href="#inputs">Original inputs</a></div>
 {% for k,rows in design.items() if k!='summary' %}
-<h2 id="{{ k }}">{{ k.replace('_',' ')|title }} <small>{{ rows|length }}</small></h2>
-{% for row in rows %}<details><summary>{{ row.name }}</summary>{{ show(row) }}</details>{% else %}<p>No entries.</p>{% endfor %}
-{% endfor %}
+<section id="{{ k }}"><div class="row"><h2>{{ k.replace('_',' ')|title }}</h2>{% if rows %}<button class="quiet" onclick="const ds=this.closest('section').querySelectorAll('details');const open=[...ds].some(d=>!d.open);for(const d of ds)d.open=open">Expand / collapse all</button>{% endif %}</div>
+{% for row in rows %}<details {% if loop.first %}open{% endif %}><summary>{{ row.name }} {% if k=='entities' %}<small>{{ row.attributes|length }} columns</small>{% elif k=='foreign_keys' %}<small>{{ row.child }} → {{ row.parent }}</small>{% endif %}</summary>
+{% if k=='entities' %}<p>{{ row.description }}</p><div class="scroll"><table><thead><tr><th>Column</th><th>Type</th><th>Key</th><th>Nullable</th></tr></thead><tbody>
+{% for a in row.attributes %}<tr><td>{{ a.name }}</td><td>{{ a.data_type }}</td><td>{% for key in row['keys'] if a.name in key.columns %}{{ 'PK' if key.kind=='PRIMARY' else 'AK' }} {% endfor %}{% for fk in design.foreign_keys if fk.child==row.name and a.name in fk.child_columns %}FK → {{ fk.parent }} {% endfor %}</td><td>{{ 'Yes' if a.nullable else 'No' }}</td></tr>{% endfor %}
+</tbody></table></div><details><summary>Column details and design decisions</summary>{{ show(row) }}</details>
+{% else %}{{ show(row) }}{% endif %}</details>{% else %}<p>No entries in this version.</p>{% endfor %}</section>
+{% endfor %}<section id="inputs"><h2>Original requirements and answers</h2><div class="panel">{{ show(original) }}</div></section>
 {% endblock %}

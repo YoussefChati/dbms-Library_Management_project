@@ -1,17 +1,13 @@
 {% extends "base.html" %}
 {% block main %}
-    {% if project_id is defined %}
-    <aside class="bar"><div><small>PostgreSQL · Design studio</small>
-    {% if blocked %}<p>{{ blocked }}</p>{% else %}<p>Requirements ready. Generation uses one paid AI request.</p>{% endif %}</div>
-    {% if not blocked %}<form method="post" action="{{ url_for('create_design',project_id=project_id) }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><button>Generate database design</button></form>{% endif %}</aside>
-    {% for item in history %}<a class="card" href="{{ url_for('show_design',project_id=project_id,design_id=item.design_id) }}"><b>Open version {{ item.version }} →</b> · {{ item.created_at }} UTC<p>{{ item.summary }}</p></a>{% endfor %}
-    {% endif %}
-    {% if project_id is defined %}
-        <h1>Saved project #{{ project_id }}</h1>
-    {% else %}
-        <h1>Review your project definition</h1>
-    {% endif %}
-
+<h1>{{ answers.domain }}</h1>
+{% if project_id %}
+{% set answered = questions|selectattr("answer")|list|length %}
+<div class="projectmeta"><span>{{ rules|length }} business rules</span><span>{{ answered }}/{{ questions|length }} answers</span><span>{{ history|length }} versions</span></div>
+{% if history %}<a class="card latest" href="{{ url_for('show_design',project_id=project_id,design_id=history[0].design_id) }}">Open version {{ history[0].version }} → <small>Latest design</small></a>{% endif %}
+<div data-tabs hidden><a href="#brief"></a><a href="#rules"></a><a href="#questions"></a><a href="#versions"></a></div>
+{% endif %}
+<section id="brief" class="panel"><h2>Project requirements</h2>
     <!-- Project definition -->
     <dl>
         {% for key, label in fields.items() %}
@@ -41,8 +37,8 @@
 
     {% else %}
 
-        <!-- Business rules section -->
-        <h2>Business rules</h2>
+<a class="btn" href="#rules">Continue to rules →</a></section><section id="rules">{% if rules and not blocked %}<a class="btn" href="#versions">Continue to schema →</a>{% endif %}
+        <h2>Business rules</h2>{% if rules %}<p>Open a rule to see its source and implementation. <a href="#questions">Review answers and refine →</a></p>{% endif %}
 
         {% if rules %}
 
@@ -79,8 +75,6 @@
 
                 </details>
 
-                <br>
-
             {% endfor %}
 
         {% else %}
@@ -103,7 +97,7 @@
 
         {% endif %}
 
-        <!-- Clarification questions section -->
+</section><section id="questions">
         <h2>Clarification questions</h2>
 
         {% if questions %}
@@ -111,7 +105,7 @@
             <ol>
                 {% for item in questions %}
 
-                    <li>
+                    <li class="panel">
                         <strong>{{ item["question"] }}</strong>
 
                         <p>{{ item["why_it_matters"] }}</p>
@@ -214,8 +208,10 @@
 
         {% endif %}
 
+        {% if not blocked %}<a class="btn" href="#versions">Continue to schema →</a>{% endif %}
+        {% if answered < questions|length %}<p>Save the remaining {{ questions|length - answered }} answers to refine your rules.</p>{% endif %}
         <!-- Refinement section -->
-        {% if rules %}
+        {% if rules and blocked and answered == questions|length %}
 
             <form
                 method="post"
@@ -229,10 +225,11 @@
 
         {% endif %}
 
+</section><section id="versions"><aside class="bar"><div><small>New version</small><p>{{ blocked or 'Your requirements are ready. Generate a new version without changing previous designs.' }}</p></div>
+{% if not blocked %}<form method="post" action="{{ url_for('create_design',project_id=project_id) }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit">Generate database design</button></form>{% endif %}</aside><h2>Design history</h2>
+{% for item in history %}<a class="card" href="{{ url_for('show_design',project_id=project_id,design_id=item.design_id) }}"><b>Open version {{ item.version }} →</b> · {{ item.created_at }} UTC<p>{{ item.summary }}</p></a>{% else %}<p>Saved designs will appear here.</p>{% endfor %}
     {% endif %}
-
-    <br>
-
+</section><br>
     <!-- Navigation -->
     <a href="{{ url_for('home') }}">Back to home</a>
 

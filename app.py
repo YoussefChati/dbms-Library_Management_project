@@ -25,7 +25,7 @@ PROJECT_FIELDS = {
 
 def request_rules(prompt):
     if not os.getenv("OPENAI_API_KEY"):
-        abort(503,description="Set OPENAI_API_KEY in the environment and restart Flask.")
+        abort(503,description="Generation is unavailable. Please check the server configuration.")
     client = OpenAI(timeout=100, max_retries=0)
     response = client.responses.create(
         model=os.getenv("OPENAI_RULE_MODEL","gpt-5.4-mini"),
@@ -41,7 +41,8 @@ def request_rules(prompt):
 
 @app.get("/")
 def home():
-    projects = list_projects()
+    focus = app.config["FOCUS"]
+    projects = [p for p in list_projects() if focus is None or p["id"] == focus]
     return render_template("index.html", fields = PROJECT_FIELDS, projects = projects,)
 
 @app.post("/review")
@@ -220,7 +221,7 @@ def generate_project_rules(project_id):
 
     # Redirect to the saved project
     return redirect(
-        url_for("view_project", project_id=project_id),
+        url_for("view_project", project_id=project_id, _anchor="rules"),
         code=303
     )
 
@@ -371,7 +372,7 @@ def refine_project_rules(project_id):
 
     # Redirect to the updated project page
     return redirect(
-        url_for("view_project", project_id=project_id),
+        url_for("view_project", project_id=project_id, _anchor="rules"),
         code=303
     )
 
@@ -410,6 +411,6 @@ def answer_question(project_id, question_number):
         abort(404, description="Question not found.")
 
     return redirect(
-        url_for("view_project", project_id=project_id),
+        url_for("view_project", project_id=project_id, _anchor="questions"),
         code=303
     )

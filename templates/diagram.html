@@ -1,0 +1,69 @@
+{% extends "base.html" %}{% block main %}
+<div class="row"><h1>Crow’s Foot diagram</h1><a class="btn" href="?view=drawio&mode={{ mode }}">Download .drawio ↓</a></div>
+<div class="row tools"><div class="tabs">{% for key,label in [('logical','Logical'),('physical','Physical')] %}<a href="?view=diagram&mode={{ key }}" class="{{ 'active' if key==mode }}">{{ label }}</a>{% endfor %}</div>
+<div><button class="quiet" id="minus" aria-label="Zoom out">−</button> <button class="quiet" id="fit">Fit</button> <button class="quiet" id="plus" aria-label="Zoom in">+</button> <button class="quiet" id="reset">Reset</button></div></div>
+<div class="maplayout"><div class="board"><svg id="map" width="100%" height="100%" aria-label="Entity relationship diagram"></svg></div>
+<div class="panel inspector"><small>{{ graph.edges|length }} relationships</small><label>Inspect connection<select id="pick">{% for e in graph.edges %}<option value="{{ loop.index0 }}">{{ e.name }} · {{ e.a }} → {{ e.b }}</option>{% endfor %}</select></label>
+<div id="info" aria-live="polite"></div></div></div>
+<p>Drag tables to arrange them. Drag the background to pan. Select a connection for its explanation. The export uses the initial layout.</p>
+<p>○ Optional &nbsp; | Required &nbsp; · &nbsp; A bar at the table means one. A fork means many. {% if mode=='physical' %}Junction tables show how many-to-many relationships are stored.{% else %}Many-to-many links combine both foreign keys into a single connection.{% endif %}</p>
+<script>
+(()=>{
+const data={{ graph|tojson }},map=document.querySelector('#map'),pick=document.querySelector('#pick'),info=document.querySelector('#info');
+const ns='http://www.w3.org/2000/svg';
+function el(parent,name,attrs={},text=''){const a=document.createElementNS(ns,name);for(const [k,v] of Object.entries(attrs))a.setAttribute(k,v);a.textContent=text;parent.append(a);return a}
+const edges=el(map,'g'),boxes=el(map,'g'),nodes=Object.fromEntries(data.nodes.map(n=>[n.name,n]));
+let view,drag=null;
+function apply(){map.setAttribute('viewBox',view.join(' '))}
+function fit(){const x=Math.min(...data.nodes.map(n=>n.x))-52,y=Math.min(...data.nodes.map(n=>n.y))-52;
+const w=Math.max(...data.nodes.map(n=>n.x+n.w))+70-x,h=Math.max(...data.nodes.map(n=>n.y+n.h))+60-y;
+const ratio=map.clientWidth/Math.max(1,map.clientHeight)||1;view=[x,y,Math.max(w,h*ratio),Math.max(h,w/ratio)];view[0]-=(view[2]-w)/2;view[1]-=(view[3]-h)/2;apply()}
+function zoom(k){if(view[2]*k<110||view[2]*k>50000)return;for(let i=0;i<2;i++){view[i]+=view[i+2]*(1-k)/2;view[i+2]*=k}apply()}
+function marker(g,x,y,angle,code){
+ const m=el(g,'g',{transform:'translate('+x+' '+y+') rotate('+angle+')'});
+ el(m,'path',{d:code[1]==='N'?'M1 -8 L15 0 L1 8':'M7 -8 V8'});
+ if(code[0]==='0')el(m,'circle',{cx:22,cy:0,r:5,class:'optional'});else el(m,'path',{d:'M20 -8 V8'});
+}
+function draw(){
+ edges.replaceChildren();
+ data.edges.forEach((e,i)=>{
+ const a=nodes[e.a],b=nodes[e.b],g=el(edges,'g',{class:'wire'+(pick.value===String(i)?' hot':'')});
+ function port(n){const links=data.edges.filter(x=>x.a===n.name||x.b===n.name);return (links.indexOf(e)+1)/(links.length+1)}
+ let x,y,u,v,angle,end,d;
+ if(a===b){x=u=a.x+a.w;y=a.y+27;v=y+48;angle=end=0;d='M'+x+' '+y+' h42 v48 h-42'}
+ else if(Math.abs(a.x-b.x)>a.w+48){
+ const sign=b.x>a.x?1:-1;x=a.x+(sign>0?a.w:0);u=b.x+(sign>0?0:b.w);y=a.y+a.h*port(a);v=b.y+b.h*port(b);angle=sign>0?0:180;end=180-angle;
+ const mid=(x+u)/2+((i%5)-2)*7;d='M'+x+' '+y+' H'+mid+' V'+v+' H'+u
+ }else{
+ const sign=b.y>a.y?1:-1;y=a.y+(sign>0?a.h:0);v=b.y+(sign>0?0:b.h);x=a.x+a.w*port(a);u=b.x+b.w*port(b);angle=90*sign;end=-angle;d='M'+x+' '+y+' V'+((y+v)/2)+' H'+u+' V'+v
+ }
+ el(g,'path',{d});el(g,'path',{d,stroke:'transparent','stroke-width':18});marker(g,x,y,angle,e.left);marker(g,u,v,end,e.right);
+ el(g,'title',{},e.name);g.onclick=()=>{pick.value=i;inspect()}
+ });
+ for(const n of data.nodes)n.box.setAttribute('transform','translate('+n.x+' '+n.y+')')
+}
+function inspect(){
+ info.replaceChildren();const e=data.edges[pick.value];draw();
+ function line(tag,t){const p=document.createElement(tag);p.textContent=t;info.append(p)}
+ if(!e){line('p','No relationships in this design.');return}
+ const range=c=>c[0]+'…'+c[1];
+ line('h3',e.name);line('b',e.a+' ('+range(e.left)+') ↔ '+e.b+' ('+range(e.right)+')');line('p',e.explanation);
+ for(const f of e.mapping)line('code',f);
+ if(e.rules.length){line('h4','Possible rule matches');for(const r of e.rules)line('p',r)}
+}
+for(const n of data.nodes){
+ n.initial=[n.x,n.y];const g=n.box=el(boxes,'g',{class:'node'});
+ el(g,'rect',{width:n.w,height:n.h,rx:9});el(g,'text',{x:14,y:25,'font-weight':700},n.name);
+ n.fields.forEach((f,i)=>{el(g,'text',{x:14,y:55+i*24,class:'key'},f.tag);el(g,'text',{x:66,y:55+i*24},f.name)});
+ g.onpointerdown=e=>{e.stopPropagation();start(e,n)}
+}
+function start(e,n){map.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,n}}
+map.onpointerdown=e=>{if(e.target===map)start(e,null)};
+map.onpointermove=e=>{if(!drag)return;const k=map.getScreenCTM().a,dx=(e.clientX-drag.x)/k,dy=(e.clientY-drag.y)/k;drag.x=e.clientX;drag.y=e.clientY;
+ if(drag.n){drag.n.x+=dx;drag.n.y+=dy;draw()}else{view[0]-=dx;view[1]-=dy;apply()}};
+map.onlostpointercapture=map.onpointerup=map.onpointercancel=()=>drag=null;
+document.querySelector('#reset').onclick=()=>{for(const n of data.nodes)[n.x,n.y]=n.initial;draw();fit()};
+document.querySelector('#fit').onclick=fit;document.querySelector('#minus').onclick=()=>zoom(1.25);document.querySelector('#plus').onclick=()=>zoom(.8);
+pick.onchange=inspect;inspect();fit();window.addEventListener('resize',fit);
+})();
+</script>{% endblock %}

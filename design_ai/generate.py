@@ -21,6 +21,9 @@ Each relationship has at least one FK. For one-to-many, source is the one endpoi
 target the many endpoint (max N), target owns FK. A one-to-one child FK must be a key.
 For many-to-many, give ONE logical relationship between endpoints (both max N), a junction
 entity with a composite key and TWO foreign keys using that same relationship name.
+For every direct FK, set relationship to the exact name of a relationship whose two tables
+are exactly its parent and child. Give each distinct pair its own relationship. A loan
+referencing a physical copy must link to the copy-to-loan relationship, never title-to-copy.
 Each FK references the exact parent_key name and orders child_columns like the parent key.
 CHECK and EXCLUSION use TABLE_CONSTRAINT with condition. UNIQUE uses TABLE_CONSTRAINT
 with null condition or PARTIAL_UNIQUE_INDEX with predicate. For partial uniqueness list
@@ -43,4 +46,27 @@ def generate(payload, client=None):
         text_format=Design, max_output_tokens=20000, store=False)
     if result.status != "completed" or result.output_parsed is None:
         raise ValueError("No complete design returned. Check refusal or output limit.")
-    return validate(result.output_parsed.model_dump(), payload)
+    return validate(reconcile_links(result.output_parsed).model_dump(), payload)
+
+
+def reconcile_links(proposal):
+    """Repair only the relationship label of a uniquely identifiable direct FK."""
+    result = proposal.model_copy(deep=True)
+    for fk in result.foreign_keys:
+        direct = [r for r in result.relationships
+                  if (r.source_max, r.target_max) != ("N", "N")
+                  and {r.source, r.target} == {fk.child, fk.parent}]
+        named = next((r for r in result.relationships if r.name == fk.relationship), None)
+        if named in direct:
+            continue  # never reverse a relationship or change its cardinality
+        junctions = [r for r in result.relationships
+                     if r.source_max == r.target_max == "N"
+                     and fk.parent in (r.source,r.target) and fk.child not in (r.source,r.target)
+                     and any(other.child == fk.child and other.relationship == r.name
+                             and other.name != fk.name and {other.parent,fk.parent} == {r.source,r.target}
+                             for other in result.foreign_keys)]
+        if named in junctions or (named and named.source_max == named.target_max == "N"):
+            continue
+        if len(direct) == 1 and not junctions:
+            fk.relationship = direct[0].name
+    return result

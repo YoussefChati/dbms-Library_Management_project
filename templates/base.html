@@ -1,13 +1,35 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Forma · Database studio</title><link rel="stylesheet" href="{{ url_for('static', filename='forma.css') }}"></head>
-<body><nav><a class="logo" href="/">Forma<i>.</i></a><small>Database studio</small>
-<a href="/">Projects</a><a href="/example">Offline example</a>
-{% if project_id is defined and project_id %}<a href="{{ url_for('view_project',project_id=project_id) }}">Project #{{ project_id }}</a>{% endif %}
-{% block links %}{% endblock %}</nav><main>{% block main %}{% endblock %}</main>
+<title>Forma · Database studio</title><link rel="stylesheet" href="{{ url_for('static', filename='forma.css', v=5) }}"></head>
+<body><aside class="rail"><a class="logo" href="/"><svg width="34" height="34" viewBox="0 0 36 36" fill="currentColor" aria-hidden="true"><path d="M2 9 18 1l16 8-16 8zM2 15l16 8 16-8v6l-16 8-16-8zM2 26l13 6v4L2 30z"/></svg>Forma</a>
+
+<div class="railgroup"><small>Studio</small>
+<a href="/" class="{{ 'on' if not project_id }}"><svg viewBox="0 0 24 24"><path d="M3 4H10V11H3ZM14 4H21V11H14ZM3 15H10V22H3ZM14 15H21V22H14Z"/></svg>Workspace</a>
+{% if project_id %}
+<a href="/projects/{{ project_id }}" class="on"><svg viewBox="0 0 24 24"><path d="M2 5H10L12 8H22V20H2Z"/></svg>Project {{ project_id }}</a>
+<a href="/projects/{{ project_id }}#versions"><svg viewBox="0 0 24 24"><path d="M4 10A9 9 0 1 1 5 17M4 4V10H10M12 7V12L16 14"/></svg>Versions</a>
+{% endif %}</div>
+<div class="railfoot"><small>Database engine</small><b>PostgreSQL</b></div></aside>
+<header><nav><a href="/" class="brandmini">Forma</a><a href="/">Workspace</a>{% if project_id %}<span>/</span><a href="/projects/{{ project_id }}">Project {{ project_id }}</a>{% endif %}{% if version %}<span>/</span><b>Version {{ version }}</b>{% endif %}
+<button type="button" class="quiet right" id="theme">Dark mode</button></nav></header>
+<main>{% if project_id %}{% include "steps.html" %}{% endif %}{% block main %}{% endblock %}</main>
+<div id="busy" role="status" hidden><span></span> <b></b></div>
 <script>
-document.querySelectorAll('form').forEach(form=>form.addEventListener('submit',()=>{
- const b=form.querySelector('button'); if(b){b.disabled=true;b.textContent='Working…'}
+const theme=document.querySelector('#theme');
+function paint(dark){document.body.classList.toggle('dark',dark);theme.textContent=dark?'Light mode':'Dark mode'}
+try{paint(localStorage.getItem('forma-theme')==='dark')}catch{}
+theme.onclick=()=>{paint(!document.body.classList.contains('dark'));try{localStorage.setItem('forma-theme',document.body.classList.contains('dark')?'dark':'light')}catch{}};
+document.querySelectorAll('form').forEach(form=>form.addEventListener('submit',e=>{
+ if(e.defaultPrevented)return;
+ const b=e.submitter||form.querySelector('button[type=submit]');if(b)b.disabled=true;
+ const busy=document.querySelector('#busy');busy.hidden=false;
+ busy.querySelector('b').textContent=form.action.endsWith('/designs')?'Building your database design…':form.action.endsWith('/refine')?'Refining business rules…':form.action.endsWith('/generate')?'Analyzing requirements…':'Saving…';
 }));
-addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+addEventListener('pageshow',e=>{if(e.persisted){document.querySelector('#busy').hidden=true;document.querySelectorAll('button:disabled').forEach(b=>b.disabled=false)}});
+document.querySelectorAll('[data-tabs]').forEach(group=>{
+ const tabs=[...group.querySelectorAll('a')];
+ function select(){const active=tabs.find(a=>a.hash===location.hash)||tabs[0];for(const a of tabs){a.classList.toggle('active',a===active);a.setAttribute('aria-current',a===active?'page':'false');document.getElementById(a.hash.slice(1)).hidden=a!==active}}
+ group.onclick=e=>{const a=e.target.closest('a');if(a){e.preventDefault();history.pushState(null,'',a.hash);select()}};
+ addEventListener('popstate',select);addEventListener('hashchange',()=>{select();if(group.hidden)window.scrollTo(0,0)});select()
+});
 </script></body></html>

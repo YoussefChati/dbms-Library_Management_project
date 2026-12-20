@@ -107,3 +107,31 @@ class Tests(unittest.TestCase):
         with OpenAI(api_key="offline",http_client=DefaultHttpxClient(
                 transport=transport,trust_env=False)) as client:
             self.assertEqual(generate(self.payload,client),self.design)
+
+class RelationshipTests(unittest.TestCase):
+    def setUp(self):
+        self.payload,self.design=example()
+        self.fk=self.design.foreign_keys[4]
+        self.fk.name="fk_borrowings_copies"
+        self.fk.relationship="Copies of title"
+        self.client=Mock()
+        self.client.responses.parse.return_value=Mock(status="completed",output_parsed=self.design)
+
+    def test_repair_wrong_endpoints(self):
+        with self.assertRaisesRegex(ValueError,"Wrong endpoints for fk_borrowings_copies"):
+            validate(self.design.model_dump(),self.payload)
+        fixed=generate(self.payload,self.client)
+        self.assertEqual(fixed.foreign_keys[4].relationship,"Copy borrowings")
+        self.assertEqual(self.fk.relationship,"Copies of title")
+        self.client.responses.parse.assert_called_once()
+
+    def test_no_guess(self):
+        r=next(r for r in self.design.relationships if r.name=="Copy borrowings")
+        self.design.relationships.append(r.model_copy(update={"name":"Alternative"}))
+        with self.assertRaisesRegex(ValueError,"Wrong endpoints"):
+            generate(self.payload,self.client)
+
+    def test_bad_column_still_blocked(self):
+        self.fk.child_columns=["invalid_column"]
+        with self.assertRaisesRegex(ValueError,"Unknown column"):
+            generate(self.payload,self.client)

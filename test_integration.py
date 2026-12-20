@@ -16,6 +16,9 @@ class Integration(unittest.TestCase):
         redirect.start()
         self.addCleanup(redirect.stop)
         import app
+        scope=patch.dict(app.app.config, FOCUS=None)
+        scope.start()
+        self.addCleanup(scope.stop)
         database.init_db()
         self.web=app.app.test_client()
         self.assertEqual(self.web.get("/").status_code,200)
@@ -79,11 +82,86 @@ class Integration(unittest.TestCase):
         with closing(database.get_connection()) as db, db:
             db.execute("""CREATE TRIGGER fail BEFORE INSERT ON design_exports
                 BEGIN SELECT RAISE(ABORT,'test rollback'); END""")
-        with patch("design_ai.web.generate",return_value=self.design):
+        with self.assertLogs("app",level="ERROR"), patch("design_ai.web.generate",return_value=self.design):
             self.assertEqual(self.post(self.url).status_code,409)
         self.empty()
 
     def test_form_and_demo(self):
         self.assertEqual(self.web.post(self.url).status_code,400)
-        self.assertIn(b"Offline example",self.web.get("/example").data)
+        self.assertEqual(self.web.get("/example").status_code,404)
+        self.assertNotIn(b"paid AI",self.web.get(self.path).data)
         self.empty()
+
+    def test_focus(self):
+        import app
+        database.save_project({k:"Other workspace" for k in app.PROJECT_FIELDS})
+        with patch.dict(app.app.config,FOCUS=1):
+            page=self.web.get("/").data
+            self.assertNotIn(b"Other workspace",page)
+            self.assertIn(b"/projects/1",page)
+            self.assertEqual(self.web.get("/projects/2").status_code,404)
+            self.assertEqual(self.web.get("/projects/2/designs/1/json").status_code,404)
+            self.assertEqual(self.post("/projects").status_code,404)
+            self.assertEqual(self.web.get(self.path).status_code,200)
+        self.assertIn(b"Other workspace",self.web.get("/").data)
+
+    def test_ambiguous_error(self):
+        with self.assertLogs("app",level="WARNING"), patch("design_ai.web.generate",side_effect=ValueError("Wrong endpoints for fk_borrowings_copies")):
+            res=self.post(self.url)
+            self.assertEqual(res.status_code,422)
+            self.assertIn(b"Return to project",res.data)
+            self.assertNotIn(b"fk_borrowings_copies",res.data)
+        self.empty()
+
+    def stored(self):
+        with patch("design_ai.web.generate",return_value=self.design):
+            return self.post(self.url).location
+
+    def test_normal_forms(self):
+        url=self.stored()
+        with patch("design_ai.web.generate") as gen:
+            for e in self.design.entities:
+                for level in range(4):
+                    r=self.web.get(f"{url}?view=normalize&table={e.name}&level={level}")
+                    self.assertEqual(r.status_code,200)
+                    self.assertIn(b"Keys and dependencies",r.data)
+            gen.assert_not_called()
+        self.assertEqual(self.web.get(url+"?view=normalize&table=no_such_table").status_code,404)
+        self.assertEqual(self.web.get(url+"?view=normalize&level=4").status_code,404)
+
+    def test_partial_and_transitive(self):
+        from design_ai.normalization import lesson
+        for table,remove in [('book_authors',2),('borrowings',3)]:
+            before=lesson(self.design,table,remove-1)
+            self.assertTrue(before['active'])
+            self.assertFalse(before['checks'][remove-1])
+            after=lesson(self.design,table,remove)
+            self.assertEqual(after['checks'],[True]*3)
+            self.assertEqual(after['active'],[])
+            for link in before['active']:
+                for row in before['rows']:
+                    matches=[r for r in link['rows'] if tuple(row[c] for c in link['det'])==r[:-1]]
+                    self.assertEqual(len(matches),1)
+                    self.assertEqual(matches[0][-1],row[link['alias']])
+
+    def test_diagrams(self):
+        from xml.etree import ElementTree as ET
+        url=self.stored()
+        for mode,nodes,edges in [('logical',6,6),('physical',7,7)]:
+            self.assertEqual(self.web.get(url+'?view=diagram&mode='+mode).status_code,200)
+            data=self.web.get(url+'?view=drawio&mode='+mode)
+            root=ET.fromstring(data.data)
+            ids={n.get('id') for n in root.findall(".//mxCell[@vertex='1']")}
+            links=root.findall(".//mxCell[@edge='1']")
+            self.assertEqual(len(ids),nodes)
+            self.assertEqual(len(links),edges)
+            for edge in links:
+                self.assertIn(edge.get('source'),ids)
+                self.assertIn(edge.get('target'),ids)
+        self.assertEqual(self.web.get('/projects/2/designs/1?view=drawio').status_code,404)
+
+    def test_navigation(self):
+        self.assertIn(b'aria-disabled="true"',self.web.get(self.path).data)
+        url=self.stored()
+        self.assertIn(b'?view=normalize',self.web.get(self.path).data)
+        self.assertIn(b'?view=diagram',self.web.get(url).data)

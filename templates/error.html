@@ -1,2 +1,3 @@
-{% extends "base.html" %}{% block main %}<small>Request {{ code }}</small><h1>Check this step</h1>
-<p>{{ message }}</p><a href="/">Return to projects →</a>{% endblock %}
+{% extends "base.html" %}{% block main %}
+<section class="panel"><small>Forma · Workspace</small><h1>{{ 'Design needs review' if code==422 and request.endpoint=='create_design' else 'Page unavailable' if code==404 else 'Unable to continue' }}</h1>
+<p>{{ message }}</p>{% if code!=404 and request.view_args and request.view_args.get('project_id') %}<a class="btn" href="/projects/{{ request.view_args.project_id }}">Return to project →</a>{% else %}<a class="btn" href="/">Return to workspace →</a>{% endif %}</section>{% endblock %}

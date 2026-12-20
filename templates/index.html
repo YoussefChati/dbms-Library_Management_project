@@ -1,11 +1,50 @@
 {% extends "base.html" %}
 {% block main %}
-<small>Workspace / PostgreSQL</small><h1>Database projects</h1>
-<div class="grid"><section><h2>Saved projects</h2>
-{% for p in projects %}<a class="card" href="/projects/{{ p.id }}"><small>Project {{ p.id }} ↗</small><h3>{{ p.domain }}</h3></a>
-{% else %}<p>Your saved projects will appear here.</p>{% endfor %}
-<a href="/example" class="card"><small>Offline example</small><h3>Explore a library design →</h3>Seven tables, permissions and a fulfillment report.</a></section>
-<section><h2>New project</h2><form class="panel" action="/review" method="post">
-<input type="hidden" name="_csrf" value="{{ csrf }}">
-{% for key,label in fields.items() %}<label>{{ label }}<textarea required name="{{ key }}" rows="2"></textarea></label>{% endfor %}
-<button>Review requirements →</button></form></section></div>{% endblock %}
+<div class="row homehead"><div><small>Database design studio</small><h1>Projects</h1></div>
+{% if not focus %}<button onclick="document.querySelector('dialog').showModal()">＋ New project</button>{% endif %}</div>
+{% if projects %}{% set recent=projects[0] %}<section class="spot">
+<div class="spottext"><small>{{ 'Current project' if focus else 'Newest project' }} &nbsp; / &nbsp; {{ '%02d'|format(recent.id) }}</small><h2>{{ recent.domain }}</h2>
+<p>{{ recent.primary_entity }} &nbsp; · &nbsp; {{ recent.rules }} rules &nbsp; · &nbsp; {{ recent.versions }} saved designs</p>
+<a class="btn" href="/projects/{{ recent.id }}">Open project &nbsp; →</a>
+{% if recent.versions %}<a href="/projects/{{ recent.id }}#versions" class="history">View history</a>{% endif %}</div>
+{% else %}<section class="spot"><div class="spottext"><small>Getting started</small><h2>Design your first database</h2><p>Start with your requirements. Develop the rules, inspect the tables and trace how they connect.</p></div>{% endif %}
+<svg class="sculpt" viewBox="0 0 380 260" aria-hidden="true">
+<defs><pattern id="dots" width="15" height="15" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1.1" fill="#66978e" opacity=".5"/></pattern>
+<linearGradient id="edge"><stop stop-color="#16bb99"/><stop offset=".5" stop-color="#0b957b"/><stop offset=".501" stop-color="#066450"/><stop offset="1" stop-color="#06493d"/></linearGradient></defs>
+<rect width="380" height="260" fill="url(#dots)"/>
+<path d="M15 140L170 214L365 122M15 88L174 164L370 71M24 187L318 45" fill="none" stroke="#4ea48e" stroke-dasharray="4 4"/>
+{% for y in [124,81,38] %}<g transform="translate(74 {{ y }})">
+<path d="M0 50v18l111 53 115-53V50Z" fill="url(#edge)"/>
+<path d="M0 50L111 0L226 50L111 103Z" fill="{{ '#c0ffe4' if loop.last else '#70debb' }}" stroke="#16866c"/>
+<path d="M17 68l46 22" stroke="#cffbed" stroke-width="3"/><circle cx="201" cy="71" r="3" fill="#adffbc"/>
+</g>{% endfor %}
+<g transform="matrix(.94 .44 -1 .45 184 53)" fill="#07705f"><rect width="95" height="76" rx="7"/><g fill="#c1ffed"><rect x="8" y="8" width="79" height="13"/>{% for y in [29,45,61] %}<rect x="9" y="{{y}}" width="16" height="7"/><rect x="32" y="{{y}}" width="54" height="7"/>{% endfor %}</g></g></svg>
+</section>
+{% if not focus and projects %}
+<div class="row"><h2>All projects <small>{{ projects|length }}</small></h2>
+{% if projects|length>1 %}<input type="search" placeholder="Search projects…" aria-label="Search projects" id="search"><select aria-label="Filter projects" id="filter"><option value="">All stages</option><option>Draft</option><option>In review</option><option>Designed</option></select>{% endif %}</div>
+<div class="grid">{% for p in projects %}{% set stage='Designed' if p.versions else 'In review' if p.rules else 'Draft' %}
+<a class="card project" data-stage="{{ stage }}" href="/projects/{{ p.id }}"><div class="row"><small>Project {{ '%02d'|format(p.id) }}</small><span class="chip">{{ stage }}</span></div>
+<h3>{{ p.domain }}</h3><p>Primary entity · {{ p.primary_entity }}</p>
+<footer>{{ p.rules }} rules · {{ p.versions }} version{{ '' if p.versions==1 else 's' }} <b class="right">Open ↗</b></footer></a>
+{% else %}<p>{{ 'Project unavailable. Check the selected project number.' if focus else 'Create your first project to get started.' }}</p>{% endfor %}</div>
+<p id="empty" hidden>No matching projects. Try another search or stage.</p>
+{% endif %}
+{% if not focus %}
+<dialog><div class="row"><h2>New project</h2><button class="quiet" onclick="this.closest('dialog').close()">Close ×</button></div>
+<form action="/review" method="post"><input type="hidden" name="_csrf" value="{{ csrf }}">
+<progress max="7" value="0"></progress><small id="count">0 of 7 fields complete</small>
+{% for key,label in fields.items() %}<label>{{ label }}<textarea required name="{{ key }}" rows="2" placeholder="{{ ['What are you building?','Which entity is central?','What must always be true?','Which indexes or features do you need?','Who can read and change data?','What do you need to measure?','Which workflows should the design support?'][loop.index0] }}"></textarea></label>{% endfor %}
+<button type="submit">Review requirements →</button></form></dialog>
+<script>
+const search=document.querySelector('#search'),filter=document.querySelector('#filter');
+if(search){search.oninput=filter.onchange=()=>{
+ let n=0;for(const card of document.querySelectorAll('.project')){
+ card.hidden=!!((filter.value&&filter.value!==card.dataset.stage)||!card.textContent.toLowerCase().includes(search.value.toLowerCase().trim()));if(!card.hidden)n++}
+ document.querySelector('#empty').hidden=n>0
+}}
+document.querySelector('dialog form').oninput=()=>{
+ const fields=[...document.querySelectorAll('textarea')];for(const f of fields)f.setCustomValidity(f.value.trim()?'':'Please enter a value.');
+ const n=fields.filter(f=>f.value.trim()).length;document.querySelector('progress').value=n;document.querySelector('#count').textContent=n+' of 7 fields complete'
+};
+</script>{% endif %}{% endblock %}

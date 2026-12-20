@@ -91,7 +91,10 @@ def list_projects():
     try:
         connection.row_factory = sqlite3.Row
         return connection.execute(
-            "SELECT id, domain FROM projects ORDER BY id DESC"
+            """SELECT p.id, p.domain, p.primary_entity,
+            (SELECT count(*) FROM business_rules b WHERE b.project_id=p.id AND upper(trim(rule_code))!='SAMPLE-01') AS rules,
+            (SELECT count(*) FROM database_designs d JOIN design_exports x USING(design_id)
+              WHERE d.project_id=p.id) AS versions FROM projects p ORDER BY p.id DESC"""
         ).fetchall()
     finally:
         connection.close()

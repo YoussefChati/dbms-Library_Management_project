@@ -11,8 +11,10 @@ from werkzeug.exceptions import HTTPException
 from design_service import prepare_design_input, DesignNotReadyError
 from . import storage
 from .generate import generate
-from .example import example
+
 from .schema import Design
+from .normalization import lesson
+from .diagram import diagram, drawio
 
 def review_data(project_id):
     reason = None
@@ -26,9 +28,17 @@ def review_data(project_id):
 def install(app):
     app.secret_key = os.getenv("FLASK_SECRET_KEY") or secrets.token_hex(32)
     app.config.update(SESSION_COOKIE_SAMESITE="Lax", MAX_CONTENT_LENGTH=1024*1024)
+    scope = os.getenv("FORMA_PROJECT","").strip()
+    app.config["FOCUS"] = int(scope) if scope else None
     guard, busy = Lock(), set()
     @app.before_request
     def check_request():
+        focus = app.config["FOCUS"]
+        if focus is not None:
+            if request.endpoint in ("review_project","create_project"):
+                abort(404)
+            if (request.view_args or {}).get("project_id",focus) != focus:
+                abort(404)
         if request.method != "POST":
             return
         token = session.get("csrf")
@@ -51,20 +61,16 @@ def install(app):
 
     @app.context_processor
     def tokens():
-        return {"csrf":session.setdefault("csrf", secrets.token_urlsafe(24))}
+        return {"focus":app.config["FOCUS"], "csrf":session.setdefault("csrf", secrets.token_urlsafe(24))}
 
     @app.errorhandler(OpenAIError)
     def api_error(error):
-        return render_template("error.html",code=502,message=f"{type(error).__name__}. Check the API key, model, network and account limits. No automatic retry."),502
+        app.logger.warning("Generation service failed: %s", type(error).__name__)
+        return render_template("error.html",code=502,message="Generation is temporarily unavailable. Your saved work is unchanged. Please try again later."),502
 
     @app.errorhandler(HTTPException)
     def page_error(error):
         return render_template("error.html",code=error.code,message=error.description),error.code
-
-    @app.get("/example")
-    def demo():
-        _, design = example()
-        return render_template("design.html",design=design.model_dump(),project_id=None,version=None)
 
     @app.post("/projects/<int:project_id>/designs")
     def create_design(project_id):
@@ -75,12 +81,15 @@ def install(app):
         except (DesignNotReadyError, storage.StaleDesign) as exc:
             abort(409,description=str(exc))
         except ValidationError as exc:
-            err = exc.errors(include_input=False)[0]
-            abort(422,description=f"Invalid design at {err['loc']}: {err['msg']}")
+            app.logger.warning("Invalid proposal at %s",exc.errors(include_input=False)[0]["loc"])
+            abort(422,description="The proposed design is incomplete. Please try generating again.")
         except ValueError as exc:
-            abort(422,description=str(exc))
+            app.logger.warning("Design rejected: %s",exc)
+            reason = "A table reference could not be matched to a single relationship." if any(x in str(exc).lower() for x in ("endpoint","relationship","junction","many side")) else "The proposed design failed a consistency check."
+            abort(422,description=reason+" Your saved work is unchanged. Return to the project to generate a new design.")
         except sqlite3.Error as exc:
-            abort(409,description=f"Could not save this version. {exc}")
+            app.logger.exception("Design save failed")
+            abort(409,description="Could not save this version. Your previous versions are unchanged.")
         return redirect(url_for("show_design",project_id=project_id,design_id=did),303)
 
     @app.get("/projects/<int:project_id>/designs/<int:design_id>")
@@ -93,8 +102,27 @@ def install(app):
             changed = prepare_design_input(project_id) != original
         except DesignNotReadyError:
             changed = True
-        return render_template("design.html",design=Design.model_validate_json(row["design_json"]).model_dump(),
-            project_id=project_id,design_id=design_id,version=row["version"],changed=changed,original=original)
+        d = Design.model_validate_json(row["design_json"])
+        view = request.args.get("view","design")
+        ctx = dict(design=d.model_dump(), project_id=project_id,design_id=design_id,
+                   version=row["version"],changed=changed,original=original,view=view)
+        if view=="normalize":
+            default = max(d.entities,key=lambda e:sum(f.child==e.name for f in d.foreign_keys))
+            name = request.args.get("table",default.name)
+            level = request.args.get("level",0,type=int)
+            if name not in {e.name for e in d.entities} or level not in range(4):
+                abort(404)
+            return render_template("normalize.html",lesson=lesson(d,name,level),level=level,**ctx)
+        if view in ("diagram","drawio"):
+            mode = request.args.get("mode","logical")
+            graph = diagram(d,original,mode=="physical")
+            if view=="drawio":
+                return Response(drawio(graph),mimetype="application/xml",headers={
+                    "Content-Disposition":f"attachment; filename=project-{project_id}-design-{design_id}.drawio"})
+            return render_template("diagram.html",graph=graph,mode=mode,**ctx)
+        if view!="design":
+            abort(404)
+        return render_template("design.html",**ctx)
 
     @app.get("/projects/<int:project_id>/designs/<int:design_id>/json")
     def export_design(project_id,design_id):

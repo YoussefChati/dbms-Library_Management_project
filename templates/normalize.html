@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block main %}
+<div class="row"><h1>Normalization</h1><a class="btn" href="?view=diagram">Explore diagram →</a></div>
+<p>Inspect how a nested record becomes related tables. These examples use the keys in version {{ version }} and synthetic values.</p>
+<div class="nfnav">
+{% for title in ['Repeating groups','Atomic values','Full key dependency','Direct dependencies'] %}
+<a href="?view=normalize&table={{ lesson.name }}&level={{ loop.index0 }}" {{ 'aria-current=step' if level==loop.index0 }}><b>{{ loop.index0 }}NF</b>{{ title }}</a>{% endfor %}</div>
+<div class="split">
+<div class="panel sidepanel"><small>Relations</small>
+{% for e in design.entities %}<a href="?view=normalize&table={{ e.name }}&level={{ level }}" class="{{ 'selected' if e.name==lesson.name }}">{{ e.name }} <span>{{ e.attributes|length }}</span></a>{% endfor %}
+</div>
+<div class="stack">
+<section class="panel"><div class="row"><h2>{{ lesson.name }}</h2><div>{% for ok in lesson.checks %}<span class="chip {{ 'warn' if not ok }}">{{ loop.index }}NF {{ '✓' if ok else '×' }}</span> {% endfor %}</div></div>
+{% if level==0 %}
+<p>One import batch contains a list of records. A single cell holds multiple values, so filtering or updating one item requires unpacking the list. All higher forms require 1NF.</p>
+<code>batch(batch_id, {{ lesson.name }}[])</code>
+<p>Outer identifier · batch_id. The nested items use the keys shown below.</p>
+<div class="entry"><strong>Batch 01 / {{ lesson.name }}[]</strong>
+{% else %}
+<p>{% if level==1 %}Unnest each item into its own row. Each field holds a single value. This preserves every item in this one batch. Retain a batch ID separately if batch membership matters.
+{% elif level==2 %}Every non-prime field must depend on each candidate key in full. {% if not lesson.links|selectattr('remove','eq',2)|list %}No partial dependencies appear under the stated assumptions. The relation needs no split at this step.{% endif %}
+{% else %}Every nontrivial dependency must have a superkey on the left or a prime attribute on the right. {% if not lesson.links|selectattr('remove','eq',3)|list %}No transitive dependency on a non-key determinant remains. No further split is needed.{% endif %}{% endif %}</p>
+{% endif %}
+<div class="schema">{{ lesson.name }}({{ lesson.columns|join(', ') }})</div>
+<div class="scroll"><table><thead><tr>{% for c in lesson.columns %}<th>{{ c }} {{ '· PK' if c in lesson.pk }}</th>{% endfor %}</tr></thead><tbody>
+{% for row in lesson.rows %}<tr>{% for c in lesson.columns %}<td class="{{ 'highlight' if '[' in c }}">{{ row[c] }}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table></div>
+{% if level==0 %}</div>{% endif %}
+<h3>Keys and dependencies</h3>
+{% for key,rhs in lesson['keys'] %}<div><b>{{ 'Primary' if key==lesson.pk else 'Alternate' }} candidate key</b> · {{ key|join(', ') }}</div>
+{% if rhs %}<p>{{ key|join(', ') }} → {{ rhs|join(', ') }}. Each key value identifies one record.</p>{% else %}<p>Every field belongs to this key. It has no non-key fields to determine.</p>{% endif %}{% endfor %}
+{% if level and not lesson.active %}<p>With only the declared keys determining other columns, there are no partial or transitive violations. This relation already satisfies 3NF.</p>{% endif %}
+</section>
+{% for l in lesson.links %}
+<section class="panel"><small>{{ l.kind }} dependency · {{ 'Resolved at '~l.remove~'NF' if level>=l.remove else 'Remove at '~l.remove~'NF' }}</small><h3>{{ l.det|join(', ') }} → {{ l.field.name }}</h3>
+<p>{% if l.subset %}Only part of ({{ l.subset|join(', ') }}) determines this copied value.{% else %}The primary key determines {{ l.det|join(', ') }}, which determines the copied field. This intermediate determinant is not a superkey.{% endif %}
+Rows 1 and {{ l.repeat }} originally repeated “{{ l.example }}”. Changing only one copy creates conflicting values.</p>
+{% if level>=l.remove %}
+<b>{{ l.parent }}({{ l.ref|join(', ') }}, {{ l.field.name }})</b>
+<div class="scroll"><table><tr>{% for c in l.ref %}<th>{{ c }} · projection key</th>{% endfor %}<th>{{ l.field.name }}</th></tr>
+{% for row in l.rows %}<tr>{% for value in row %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}</table></div>
+<p>This projection reuses the existing {{ l.parent }} table. Joining {{ l.det|join(', ') }} to its unique {{ l.ref|join(', ') }} is lossless for these required references. Each row matches exactly once. The lookup dependency stays in the parent and the remaining key dependencies stay in {{ lesson.name }}. The original key still determines the copied field through the reference.</p>
+{% else %}<p>Keep only {{ l.det|join(', ') }} in {{ lesson.name }} for this reference. Store the descriptive value once in {{ l.parent }}.</p>{% endif %}</section>
+{% endfor %}
+<details><summary>How to interpret this example</summary><p>Forma reconstructs a possible import from the saved schema. It copies a descriptive field from selected required parent references to illustrate anomalies. Brackets identify the referencing columns. Results assume atomic attributes and only declared candidate-key dependencies plus those illustrated. Additional business dependencies require separate review. Sample values illustrate dependencies and may not satisfy every domain constraint.</p></details>
+<div class="row">{% if level %}<a href="?view=normalize&table={{ lesson.name }}&level={{ level-1 }}">← {{ level-1 }}NF</a>{% endif %}
+{% if level<3 %}<a class="btn right" href="?view=normalize&table={{ lesson.name }}&level={{ level+1 }}">Continue to {{ level+1 }}NF →</a>{% else %}<a class="btn right" href="?view=diagram">Crow’s Foot ERD →</a>{% endif %}</div>
+</div></div>{% endblock %}
