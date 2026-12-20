@@ -1,36 +1,11 @@
-<!doctype html>
-<html lang ="en">
-<head>
-    <meta charset="utf-8">
-    <title>Database Design Assistant</title>
-</head>
-<body>
-    <h1>Project definition</h1>
-    
-    <form method= "post" action="{{url_for('review_project') }}">
-        {% for key, label in fields.items() %}
-        <p>
-            <label for ="{{ key  }}">{{ label }}</label><br>
-            <textarea id="{{ key }}" name= "{{ key }}" rows = "2" cols="55" required></textarea>
-        </p>
-        {% endfor %}
-
-        <button type="submit">Review project</button>
-
-    </form>
-    <h2>Saved Projects</h2>
-
-    <ul>
-        {% for project in projects %}
-            <li>
-                <a href="{{ url_for('view_project', project_id=project['id']) }}">
-                    #{{ project['id'] }} - {{ project['domain'] }}
-                </a>
-            </li>
-        {% else %}
-            <li>No Projects saved yet</li>
-        {% endfor %}
-    </ul>
-
-</body>
-</html>
+{% extends "base.html" %}
+{% block main %}
+<small>Workspace / PostgreSQL</small><h1>Database projects</h1>
+<div class="grid"><section><h2>Saved projects</h2>
+{% for p in projects %}<a class="card" href="/projects/{{ p.id }}"><small>Project {{ p.id }} ↗</small><h3>{{ p.domain }}</h3></a>
+{% else %}<p>Your saved projects will appear here.</p>{% endfor %}
+<a href="/example" class="card"><small>Offline example</small><h3>Explore a library design →</h3>Seven tables, permissions and a fulfillment report.</a></section>
+<section><h2>New project</h2><form class="panel" action="/review" method="post">
+<input type="hidden" name="_csrf" value="{{ csrf }}">
+{% for key,label in fields.items() %}<label>{{ label }}<textarea required name="{{ key }}" rows="2"></textarea></label>{% endfor %}
+<button>Review requirements →</button></form></section></div>{% endblock %}

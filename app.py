@@ -5,7 +5,13 @@ from openai import OpenAI
 from prompts import build_rule_refinement_prompt, build_business_rules_prompt
 import re
 
+import os
+import database
+from design_ai.web import install, review_data
+
 app = Flask(__name__)
+database.init_db()
+install(app)
 
 PROJECT_FIELDS = {
     "domain": "Domain",
@@ -18,14 +24,19 @@ PROJECT_FIELDS = {
 }
 
 def request_rules(prompt):
-    client = OpenAI()
+    if not os.getenv("OPENAI_API_KEY"):
+        abort(503,description="Set OPENAI_API_KEY in the environment and restart Flask.")
+    client = OpenAI(timeout=100, max_retries=0)
     response = client.responses.create(
-        model = "gpt-5.4-mini",
+        model=os.getenv("OPENAI_RULE_MODEL","gpt-5.4-mini"),
         input = prompt,
         text={"format": {"type": "json_object"}},
         store = False,
     )
-    return json.loads(response.output_text)
+    try:
+        return json.loads(response.output_text)
+    except (ValueError, TypeError):
+        abort(422, description="The model returned incomplete rules. No changes saved.")
 
 
 @app.get("/")
@@ -67,6 +78,7 @@ def view_project(project_id):
         rules = get_business_rules(project_id),
         questions = get_clarification_questions(project_id),
         options = get_clarification_options(project_id),
+        **review_data(project_id),
     )
 
 def validate_clarification_questions(
@@ -183,10 +195,6 @@ def generate_project_rules(project_id):
 
             if not isinstance(rule.get(field), str) or not rule[field].strip():
 
-                print("Rule code:", rule.get("rule_code"))
-                print("Invalid field:", field)
-                print("Received value:", repr(rule.get(field)))
-                print("Received type:", type(rule.get(field)).__name__)
 
                 abort(422, description=f"Invalid rule field: {field}")
 
@@ -342,16 +350,6 @@ def refine_project_rules(project_id):
 
     # Validate additional clarification questions
     validate_clarification_questions(new_questions, questions)
-
-    # Identify newly generated rules
-    new_codes = returned_codes - expected_codes
-
-    print("Existing rules:", sorted(expected_codes))
-    print("Returned rules:", sorted(returned_codes))
-    print("New rules:", sorted(new_codes))
-
-    # Save updated and newly introduced rules
-    print("New clarification questions:", len(new_questions))
 
     try:
         update_business_rules(

@@ -1614,7 +1614,7 @@ def create_report_attributes_table():
     finally:
         connection.close()
 
-if __name__ == "__main__":
+def init_db():
     create_projects_table()
     create_business_rules_table()
     create_clarification_questions_table()
@@ -1642,4 +1642,17 @@ if __name__ == "__main__":
     create_design_reports_table()
     create_report_attributes_table()
 
-    print(f"Database tables ready in {DATABASE_PATH}")    
+    from contextlib import closing
+    with closing(get_connection()) as db, db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS design_exports (
+                design_id INTEGER PRIMARY KEY REFERENCES database_designs(design_id) ON DELETE CASCADE,
+                input_json TEXT NOT NULL,
+                design_json TEXT NOT NULL
+            )
+        """)
+
+
+if __name__ == "__main__":
+    init_db()
+    print(f"Database tables ready in {DATABASE_PATH}")

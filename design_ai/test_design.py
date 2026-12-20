@@ -1,0 +1,109 @@
+import unittest
+import json
+from unittest.mock import Mock
+from .example import example
+from .schema import Design
+from .generate import generate
+from .validation import validate
+from .preview import view
+
+
+class Tests(unittest.TestCase):
+    def setUp(self):
+        self.payload, self.design = example()
+        self.data = self.design.model_dump()
+
+    def reject(self):
+        with self.assertRaises(ValueError):
+            validate(self.data, self.payload)
+
+    def test_round_trip(self):
+        self.assertEqual(Design.model_validate_json(self.design.model_dump_json()),self.design)
+        self.assertEqual(len(self.design.entities),7)
+
+    def test_extra_field(self):
+        self.data["sql"]="unexpected"
+        self.reject()
+
+    def test_duplicate(self):
+        self.data["entities"].append(self.data["entities"][0])
+        self.reject()
+
+    def test_nullable_pk(self):
+        self.data["entities"][0]["attributes"][0]["nullable"]=True
+        self.reject()
+
+    def test_junction(self):
+        self.data["foreign_keys"].pop(0)
+        self.reject()
+
+    def test_fk_count(self):
+        self.data["foreign_keys"][0]["child_columns"]=[]
+        self.reject()
+
+    def test_fk_type(self):
+        self.data["entities"][1]["attributes"][0]["data_type"]="DATE"
+        self.reject()
+
+    def test_unknown_rule(self):
+        self.data["constraints"][0]["rules"][0]["rule_code"]="BR-999"
+        self.reject()
+
+    def test_bad_index(self):
+        self.data["indexes"][0]["columns"][0]["column"]="typo"
+        self.reject()
+
+    def test_step(self):
+        self.data["operations"][0]["steps"][0]["entity"]="missing"
+        self.reject()
+
+    def test_privilege(self):
+        self.data["roles"][0]["permissions"][0]["privilege"]="ALL"
+        self.reject()
+
+    def test_report(self):
+        self.data["reports"][0]["attributes"][0]["column"]="missing"
+        self.reject()
+
+    def test_read_only_fixture(self):
+        self.assertEqual({p.privilege for p in self.design.roles[1].permissions},{"SELECT"})
+
+    def test_escape(self):
+        self.design.summary="<script>alert(1)</script>"
+        self.assertNotIn("<script>",view(self.design,"Offline"))
+
+    def test_mock(self):
+        client=Mock()
+        client.responses.parse.return_value=Mock(status="completed",output_parsed=self.design)
+        self.assertEqual(generate(self.payload,client),self.design)
+        self.assertFalse(client.responses.parse.call_args.kwargs["store"])
+
+    def test_truncated(self):
+        client=Mock()
+        client.responses.parse.return_value=Mock(status="incomplete",output_parsed=None)
+        with self.assertRaises(ValueError):
+            generate(self.payload,client)
+
+    def test_strict_schema(self):
+        schema=Design.model_json_schema()
+        for model in [schema,*schema["$defs"].values()]:
+            self.assertFalse(model["additionalProperties"])
+            self.assertEqual(set(model["required"]),set(model["properties"]))
+
+    def test_sdk_offline(self):
+        from openai import OpenAI, DefaultHttpxClient
+        if DefaultHttpxClient.__mro__[1].__module__.startswith("httpx2"):
+            import httpx2 as http
+        else:
+            import httpx as http
+
+        def reply(req):
+            self.assertTrue(json.loads(req.content)["text"]["format"]["strict"])
+            content = dict(type="output_text",text=self.design.model_dump_json(),annotations=[])
+            message = dict(type="message",id="msg_1",role="assistant",status="completed",content=[content])
+            return http.Response(200,json=dict(id="resp_test",object="response",created_at=1234567890,
+                status="completed",model="offline",output=[message]))
+        transport = http.MockTransport(reply)
+        with OpenAI(api_key="offline",http_client=DefaultHttpxClient(
+                transport=transport,trust_env=False)) as client:
+            self.assertEqual(generate(self.payload,client),self.design)

@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Forma · Database studio</title><link rel="stylesheet" href="{{ url_for('static', filename='forma.css') }}"></head>
+<body><nav><a class="logo" href="/">Forma<i>.</i></a><small>Database studio</small>
+<a href="/">Projects</a><a href="/example">Offline example</a>
+{% if project_id is defined and project_id %}<a href="{{ url_for('view_project',project_id=project_id) }}">Project #{{ project_id }}</a>{% endif %}
+{% block links %}{% endblock %}</nav><main>{% block main %}{% endblock %}</main>
+<script>
+document.querySelectorAll('form').forEach(form=>form.addEventListener('submit',()=>{
+ const b=form.querySelector('button'); if(b){b.disabled=true;b.textContent='Working…'}
+}));
+addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+</script></body></html>

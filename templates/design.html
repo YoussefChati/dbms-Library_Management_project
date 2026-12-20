@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block links %}
+{% for k,rows in design.items() if k!='summary' %}<a href="#{{ k }}">{{ k.replace('_',' ')|title }} · {{ rows|length }}</a>{% endfor %}
+{% endblock %}
+{% macro show(value) %}
+{% if value is mapping %}<dl>{% for key,v in value.items() if v is not none %}<dt>{{ key.replace('_',' ')|capitalize }}</dt><dd>{{ show(v) }}</dd>{% endfor %}</dl>
+{% elif value is string %}{{ value }}
+{% elif value is iterable %}{% for v in value %}<div class="entry">{{ show(v) }}</div>{% else %}—{% endfor %}
+{% else %}{{ value }}{% endif %}
+{% endmacro %}
+{% block main %}
+<small>PostgreSQL / {% if version %}Saved version {{ version }}{% else %}Offline example · hand-built{% endif %}</small>
+<h1>Design review</h1><p>{{ design.summary }}</p>
+{% if changed %}<aside class="bar">Project requirements have changed since this version was saved.</aside>{% endif %}
+{% if version %}<a href="{{ url_for('export_design',project_id=project_id,design_id=design_id) }}">Download JSON ↓</a>
+<details><summary>Original requirements and answers</summary>{{ show(original) }}</details>{% endif %}
+{% for k,rows in design.items() if k!='summary' %}
+<h2 id="{{ k }}">{{ k.replace('_',' ')|title }} <small>{{ rows|length }}</small></h2>
+{% for row in rows %}<details><summary>{{ row.name }}</summary>{{ show(row) }}</details>{% else %}<p>No entries.</p>{% endfor %}
+{% endfor %}
+{% endblock %}

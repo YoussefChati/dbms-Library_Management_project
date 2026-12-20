@@ -1,14 +1,11 @@
-<!doctype html>
-<html lang="en">
-
-<head>
-    <meta charset="utf-8">
-    <title>Review Project — V2</title>
-</head>
-
-<body>
-
-    <!-- Project heading -->
+{% extends "base.html" %}
+{% block main %}
+    {% if project_id is defined %}
+    <aside class="bar"><div><small>PostgreSQL · Design studio</small>
+    {% if blocked %}<p>{{ blocked }}</p>{% else %}<p>Requirements ready. Generation uses one paid AI request.</p>{% endif %}</div>
+    {% if not blocked %}<form method="post" action="{{ url_for('create_design',project_id=project_id) }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><button>Generate database design</button></form>{% endif %}</aside>
+    {% for item in history %}<a class="card" href="{{ url_for('show_design',project_id=project_id,design_id=item.design_id) }}"><b>Open version {{ item.version }} →</b> · {{ item.created_at }} UTC<p>{{ item.summary }}</p></a>{% endfor %}
+    {% endif %}
     {% if project_id is defined %}
         <h1>Saved project #{{ project_id }}</h1>
     {% else %}
@@ -28,7 +25,7 @@
     <!-- Unsaved project -->
     {% if project_id is not defined %}
 
-        <form method="post" action="{{ url_for('create_project') }}">
+        <form method="post" action="{{ url_for('create_project') }}"><input type="hidden" name="_csrf" value="{{ csrf }}">
 
             {% for key in fields %}
                 <input
@@ -96,7 +93,7 @@
                     method="post"
                     action="{{ url_for('generate_project_rules',
                                        project_id=project_id) }}"
-                >
+                ><input type="hidden" name="_csrf" value="{{ csrf }}">
                     <button type="submit">
                         Generate initial rules
                     </button>
@@ -124,7 +121,7 @@
                             action="{{ url_for('answer_question',
                                                project_id=project_id,
                                                question_number=item['question_number']) }}"
-                        >
+                        ><input type="hidden" name="_csrf" value="{{ csrf }}">
 
                             {% set suggestions = options.get(item["question_number"], []) %}
                             {% set saved_answer = item["answer"] or "" %}
@@ -164,7 +161,7 @@
                                         type="radio"
                                         name="choice"
                                         value="custom"
-                                        {% if saved_answer not in suggested_texts %}
+                                        {% if saved_answer and saved_answer not in suggested_texts %}
                                             checked
                                         {% endif %}
                                     >
@@ -224,7 +221,7 @@
                 method="post"
                 action="{{ url_for('refine_project_rules',
                                    project_id=project_id) }}"
-            >
+            ><input type="hidden" name="_csrf" value="{{ csrf }}">
                 <button type="submit">
                     Refine rules
                 </button>
@@ -239,7 +236,7 @@
     <!-- Navigation -->
     <a href="{{ url_for('home') }}">Back to home</a>
 
-</body>
+
 
 <script>
     const choices = document.querySelectorAll('input[name="choice"]');
@@ -266,4 +263,4 @@
     });
 </script>
 
-</html>
+{% endblock %}
