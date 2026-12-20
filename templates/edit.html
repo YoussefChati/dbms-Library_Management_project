@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block main %}
+<a href="/projects/{{ editing }}">← Project {{ editing }}</a>
+<h1>{{ 'Edit as new project' if derived else 'Edit requirements' }}</h1>
+{% if derived %}<p>Review and save a new project with these requirements. The existing rules, answers and designs stay in project {{ editing }}.</p>{% endif %}
+<div class="panel">{% include 'brief_form.html' %}</div>{% endblock %}

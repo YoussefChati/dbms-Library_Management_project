@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block main %}
 <div class="row homehead"><div><small>Database design studio</small><h1>Projects</h1></div>
-{% if not focus %}<a href="{{ '/' if request.args.get('archive') else '/?archive=1' }}">{{ 'Active projects' if request.args.get('archive') else 'Archive' }}</a><button onclick="document.querySelector('dialog').showModal()">＋ New project</button>{% endif %}</div>
+{% if focus %}<span class="chip">Single project view</span>{% endif %}{% if not focus %}<a href="{{ '/' if request.args.get('archive') else '/?archive=1' }}">{{ 'Active projects' if request.args.get('archive') else 'Archive' }}</a><button onclick="document.querySelector('dialog').showModal()">＋ New project</button>{% endif %}</div>
 {% if projects %}{% set recent=projects[0] %}<section class="spot">
 <div class="spottext"><small>{{ 'Current project' if focus else 'Newest project' }} &nbsp; / &nbsp; {{ '%02d'|format(recent.id) }}</small><h2>{{ recent.domain.split(' (')[0] }}</h2>
 <p>{{ recent.primary_entity }} &nbsp; · &nbsp; {{ recent.rules }} rule{{ "s" if recent.rules!=1 }} &nbsp; · &nbsp; {{ recent.versions }} saved design{{ "s" if recent.versions!=1 }}</p>

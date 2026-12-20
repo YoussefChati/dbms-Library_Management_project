@@ -246,3 +246,61 @@ class Integration(unittest.TestCase):
         with OpenAI(api_key='offline',http_client=DefaultHttpxClient(transport=transport,trust_env=False)) as client:
             with patch.dict('os.environ',OPENAI_API_KEY='offline'),patch.object(app,'OpenAI',return_value=client):
                 self.assertEqual(self.post(self.path+'/refine').status_code,303)
+
+    def test_snapshot_navigation_and_comparison(self):
+        first=self.stored()
+        self.assertEqual(self.post(self.path+"/questions/1/answer",{"choice":"2"}).status_code,303)
+        with patch("app.request_rules",return_value=dict(rules=[self.rule],questions=[])):
+            self.assertEqual(self.post(self.path+"/refine").status_code,303)
+        second=self.stored()
+        self.assertNotEqual(first,second)
+        for url in (first,second):
+            for view in ("questions","brief","rules","compare"):
+                page=self.web.get(url+"?view="+view)
+                self.assertEqual(page.status_code,200)
+                self.assertIn((url+"?view=questions").encode(),page.data)
+                self.assertIn(b"Read-only",page.data)
+                self.assertNotIn(b"Save answer",page.data)
+        self.assertIn(b"<p>Active</p>",self.web.get(first+"?view=questions").data)
+        self.assertIn(b"<p>All</p>",self.web.get(second+"?view=questions").data)
+        self.assertIn(b"Changed",self.web.get(second+"?view=compare").data)
+        self.assertEqual(self.web.get(first+"?view=compare&other=999").status_code,404)
+
+    def test_brief_editor(self):
+        import app
+        values={k:"Updated "+k for k in app.PROJECT_FIELDS}
+        self.assertIn(b"Edit as new project",self.web.get(self.path+"/edit").data)
+        self.assertEqual(self.post(self.path+"/edit",values).status_code,409)
+        self.assertEqual(database.get_project(1)["domain"],"domain")
+        self.post("/projects",values)
+        values["domain"]="New domain"
+        self.assertEqual(self.post("/projects/2/edit",values).status_code,303)
+        self.assertEqual(database.get_project(2)["domain"],"New domain")
+        self.assertEqual(self.post("/projects/2/edit",{}).status_code,400)
+
+    def single_book_fixture(self):
+        from types import SimpleNamespace as NS
+        def entity(name,cols):
+            attrs=[NS(name=c,nullable=c=="returned_date",default_value=None,
+                      data_type="DATE" if c=="returned_date" else "BIGINT") for c in cols]
+            return NS(name=name,attributes=attrs,keys=[NS(name=name+"_pk",columns=[cols[0]],kind="PRIMARY")])
+        fk=NS(child="borrowings",parent="books",parent_key="books_pk",child_columns=["book_id"],
+              name="fk_books",on_delete="NO ACTION",on_update="NO ACTION")
+        d=NS(entities=[entity("books",["book_id"]),entity("borrowings",["borrowing_id","book_id","member_id","returned_date"])],
+             foreign_keys=[fk],constraints=[],indexes=[],roles=[])
+        return d,dict(clarifications=[dict(answer="Only one copy exists per book, so a separate copies table is unnecessary."),
+                                      dict(answer="Only active borrowings should be restricted.")])
+
+    def test_single_book_sql(self):
+        from design_ai.sql import compile_sql
+        d,inputs=self.single_book_fixture()
+        self.assertNotIn("forma_one_active_book",compile_sql(d)[0])
+        self.assertIn("ON borrowings(book_id) WHERE returned_date IS NULL",compile_sql(d,inputs)[0])
+        c=self.design.constraints[0]
+        c.condition="returned_date IS NULL"
+        c.attributes[0].column="book_id"
+        d.constraints=[c]
+        self.assertEqual(compile_sql(d,inputs)[0].count("CREATE UNIQUE INDEX"),1)
+        c.condition=None
+        c.method="TABLE_CONSTRAINT"
+        self.assertIn("forma_one_active_book",compile_sql(d,inputs)[0])

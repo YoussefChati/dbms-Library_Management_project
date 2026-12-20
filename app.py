@@ -452,3 +452,26 @@ def manage(project_id):
     with closing(database.get_connection()) as db,db:
         db.execute("UPDATE projects SET archived=? WHERE id=?",(int(action=="archive"),project_id))
     return redirect("/",303)
+
+@app.route("/projects/<int:project_id>/edit", methods=["GET","POST"])
+def edit_brief(project_id):
+    if app.config["FOCUS"] is not None:
+        abort(403)
+    project=get_project(project_id)
+    if project is None:
+        abort(404)
+    with closing(database.get_connection()) as db, db:
+        if request.method=="POST":
+            db.execute("BEGIN IMMEDIATE")
+        derived=any(db.execute(f"SELECT 1 FROM {table} WHERE project_id=? LIMIT 1",(project_id,)).fetchone()
+                    for table in ("business_rules","clarification_questions","database_designs"))
+        if request.method=="GET":
+            return render_template("edit.html",fields=PROJECT_FIELDS,answers=project,editing=project_id,derived=derived)
+        if derived:
+            abort(409, description="This project already has analysis. Reopen the editor to make a separate project.")
+        values=[request.form.get(k,"").strip() for k in PROJECT_FIELDS]
+        if not all(values):
+            abort(400,description="Complete all seven requirements.")
+        db.execute("UPDATE projects SET "+", ".join(k+"=?" for k in PROJECT_FIELDS)+" WHERE id=?",(*values,project_id))
+    flash("Requirements saved.")
+    return redirect(url_for("view_project",project_id=project_id),303)

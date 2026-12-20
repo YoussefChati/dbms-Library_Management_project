@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block main %}
+<small>{{ original.project.domain.split(' (')[0] }} · Saved inputs</small>
+{% if original.reconstructed %}<p>These inputs were reconstructed from earlier records.</p>{% endif %}
+{% if view=='questions' %}
+<h1>Clarification answers</h1>
+<p>These answers were used to generate version {{ version }}. Editing the workspace leaves this version unchanged.</p>
+{% for q in original.clarifications %}<article class="panel"><small>Question {{ q.question_number }}</small><h3>{{ q.question }}</h3>
+<p>{{ q.answer or 'No answer recorded' }}</p><details><summary>Why it matters</summary>{{ q.why_it_matters }}</details></article>
+{% else %}<p>No questions saved.</p>{% endfor %}
+<a class="btn" href="?view=design">View schema →</a>
+{% elif view=='brief' %}
+<h1>Project requirements</h1><dl class="panel">{% for k,v in original.project.items() %}<dt>{{ k.replace('_',' ')|capitalize }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
+<a class="btn" href="?view=rules">View rules →</a>
+{% elif view=='rules' %}
+<h1>Business rules</h1>{% with rules=rules_list %}{% include 'rules.html' %}{% endwith %}
+<a class="btn" href="?view=questions">View answers →</a>
+{% else %}
+<h1>Compare versions</h1>
+<div class="row">Compare
+<select aria-label="Baseline version" onchange="location.assign('?view=compare&other='+this.value)">
+{% for h in history if h.design_id!=design_id %}<option value="{{ h.design_id }}" {{ 'selected' if h.design_id==other_id }}>Version {{ h.version }}</option>{% endfor %}
+</select> with version {{ version }} <a href="{{ pid|default('/projects/'~project_id) }}/designs/{{ other_id }}?view=compare&other={{ design_id }}">Swap sides ⇄</a></div>
+<h2>Clarifications</h2><p>Questions are paired by number. Check both prompts if the wording changed.</p>
+<div class="scroll"><table class="wrap"><thead><tr><th>Question</th><th>Version {{ other.version }}</th><th>Version {{ version }}</th></tr></thead><tbody>
+{% for n,a,b in pairs %}<tr><td>Q{{ n }}<br><span class="chip">{{ 'Added' if not a else 'Removed' if not b else 'Changed' if a.question!=b.question or a.answer!=b.answer else 'Same' }}</span></td>
+{% for x in [a,b] %}<td>{% if x %}<strong>{{ x.question }}</strong><p>{{ x.answer }}</p>{% else %}—{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+<h2>Schema changes</h2><div class="scroll"><table class="wrap"><thead><tr><th>Component</th><th>Only in V{{ other.version }}</th><th>Only in V{{ version }}</th></tr></thead><tbody>
+{% for label,a,b in changes %}<tr><td>{{ label }}</td><td>{{ (a-b)|sort|join(', ') or '—' }}</td><td>{{ (b-a)|sort|join(', ') or '—' }}</td></tr>{% endfor %}</tbody></table></div>
+{% endif %}{% endblock %}

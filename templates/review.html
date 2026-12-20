@@ -18,8 +18,9 @@
         {% endfor %}
     </dl>
 
-{% if project_id and not focus %}<form class="row" method="post" action="/projects/{{ project_id }}/manage"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="quiet" name="action" value="duplicate">Copy brief</button><button class="quiet" name="action" value="{{ 'restore' if answers.archived else 'archive' }}">{{ 'Restore' if answers.archived else 'Archive' }}</button></form>{% endif %}
+{% if project_id and not focus %}<form class="row" method="post" action="/projects/{{ project_id }}/manage"><input type="hidden" name="_csrf" value="{{ csrf }}"><a class="quiet" href="/projects/{{ project_id }}/edit">{{ 'Edit as new project' if history or rules or questions else 'Edit requirements' }}</a><button class="quiet" name="action" value="{{ 'restore' if answers.archived else 'archive' }}">{{ 'Restore' if answers.archived else 'Archive' }}</button></form>{% endif %}
     {% if project_id is not defined %}
+        <details><summary>Edit requirements</summary>{% include 'brief_form.html' %}</details>
 
         <form method="post" action="{{ url_for('create_project') }}"><input type="hidden" name="_csrf" value="{{ csrf }}">
 
@@ -35,7 +36,7 @@
 
         </form>
 
-    {% else %}
+    </section>{% else %}
 
 <a class="btn" href="#rules">Continue to rules →</a></section><section id="rules">{% if rules and not blocked %}<a class="btn" href="#versions">Continue to schema →</a>{% endif %}
         <h2>Business rules</h2>{% if rules %}<p>Open a rule to see its source and implementation. <a href="#questions">Review answers and refine →</a></p>{% endif %}
@@ -74,7 +75,7 @@
             <ol>
                 {% for item in questions %}
 
-                    <li class="panel"><small>Q{{ item.question_number }} · {{ item.related_br or 'No recorded rule link' }}</small><br>
+                    <li class="panel"><small>Q{{ item.question_number }} · {{ item.related_br or 'Project clarification' }}</small><br>
                         <strong>{{ item["question"] }}</strong>
 
                         <p>{{ item["why_it_matters"] }}</p>

@@ -3,7 +3,10 @@
 @page{size:A4;margin:16mm 15mm 17mm}*{box-sizing:border-box}body{max-width:1000px;margin:auto;padding:3%;color:#183936;background:#fff;font:15px/1.5 Arial,sans-serif;overflow-wrap:anywhere}nav{display:flex;flex-wrap:wrap;gap:9px;border-bottom:1px solid #bedbd2;padding-bottom:18px;margin-bottom:24px}a,button{font:inherit;padding:9px 15px;border-radius:8px;border:none;color:white;background:#006758;text-decoration:none;cursor:pointer}h1{letter-spacing:-1.5px;line-height:1.12;font-size:38px}h2{border-top:3px solid #087765;padding-top:10px;color:#006758;letter-spacing:-.5px}small{color:#087765;text-transform:uppercase;letter-spacing:1.6px;font-weight:bold}table{width:100%;border-collapse:collapse;font-size:.93em}td,th{text-align:left;vertical-align:top;padding:8px;border-bottom:1px solid #bdd3d0}th{background:#e2f4ef}article{border-left:3px solid #61c5a4;padding:.2em 1em;margin:14px 0}pre{white-space:pre-wrap;font:12px/1.5 monospace;overflow-wrap:anywhere}h2,h3,h4{break-after:avoid}tr,article{break-inside:avoid}details{padding:4px}.chip{font-weight:bold}
 @media print{body{font-size:10pt;padding:0}nav{display:none}*{print-color-adjust:exact}pre{font-size:8.5pt}section{break-before:page}td,th{padding:5px}h1{font-size:26pt}summary{display:none}table{font-size:9pt}}
 </style></head><body>
-{% if view=='report' %}<nav><a href="{{ request.path }}">← Schema</a><a href="?view=sql">SQL</a><a href="?view=bundle">Export all ↓</a><button onclick="window.print()">Print / Save PDF</button></nav>{% endif %}
+{% if view=='report' %}<nav><strong>Version {{ version }} · Read-only</strong>
+<select aria-label="Switch report version" onchange="location.assign(this.value)">
+{% for h in history %}<option value="/projects/{{ project_id }}/designs/{{ h.design_id }}?view=report" {{ 'selected' if h.design_id==design_id }}>Version {{ h.version }}{{ ' · Latest' if loop.first }}</option>{% endfor %}</select>
+<a href="{{ request.path }}">← Schema</a><a href="?view=sql">SQL</a><a href="?view=bundle">Export all ↓</a><button onclick="window.print()">Print / Save PDF</button></nav>{% endif %}
 <small>Forma &nbsp; / &nbsp; PostgreSQL &nbsp; / &nbsp; Version {{ version }}</small>
 <h1>{{ original.project.domain }}</h1><p>{{ design.summary }}</p>
 {% if changed and not original.reconstructed %}<p>Historical snapshot. Current inputs have changed.</p>{% endif %}

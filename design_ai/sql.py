@@ -36,7 +36,13 @@ def library(d):
     actual={e.name:{a.name for a in e.attributes} for e in d.entities}
     return all(set(fields.split())<=actual.get(t,set()) for t,fields in required.items())
 
-def compile_sql(d):
+def single_copy_policy(payload):
+    answers={r["answer"].strip().casefold() for r in (payload or {}).get("clarifications",[]) if r.get("answer")}
+    return {"only one copy exists per book, so a separate copies table is unnecessary.",
+            "only active borrowings should be restricted."} <= answers
+
+
+def compile_sql(d, payload=None):
     notes=[]
     fields={e.name:{a.name for a in e.attributes} for e in d.entities}
     keys={(e.name,k.name):k.columns for e in d.entities for k in e.keys}
@@ -58,12 +64,27 @@ def compile_sql(d):
         out.append('CREATE TABLE '+q(e.name)+' (\n  '+',\n  '.join(parts)+'\n);')
     for fk in d.foreign_keys:
         out.append(f'ALTER TABLE {q(fk.child)} ADD CONSTRAINT {q(fk.name)} FOREIGN KEY {columns(fk.child_columns)} REFERENCES {q(fk.parent)} {columns(keys[fk.parent,fk.parent_key])} ON DELETE {fk.on_delete} ON UPDATE {fk.on_update};')
+    # Apply the single-copy fallback only to the two explicit saved choices.
+    policy=single_copy_policy(payload)
+    single=policy and "copies" not in fields and {"member_id","book_id","returned_date"} <= fields.get("borrowings",set()) and any(
+        f.child=="borrowings" and f.parent=="books" and list(f.child_columns)==["book_id"] for f in d.foreign_keys)
+    if policy and not single:
+        notes.append("Check the active borrowing rule manually. The single-copy schema was not recognized.")
+    if single:
+        attrs={a.name:a for e in d.entities if e.name=="borrowings" for a in e.attributes}
+        if attrs["book_id"].nullable or not attrs["returned_date"].nullable or any(
+                t=="borrowings" and list(cs)==["book_id"] for (t,_),cs in keys.items()):
+            raise ValueError("Incompatible borrowing keys or nullability")
     partial=set()
     for c in d.constraints:
         t=q(c.entity)
         cond=expression(c.condition,fields[c.entity]) if c.condition else None
         cols=[a.column for a in c.attributes if a.role=='KEY']
         prefix=f'ALTER TABLE {t} ADD CONSTRAINT {q(c.name)} '
+        if single and c.entity=="borrowings" and c.kind=="UNIQUE" and cols==["book_id"] and (
+                c.method!="PARTIAL_UNIQUE_INDEX" or not cond or cond.strip(" ()")!='"returned_date" IS NULL'):
+            notes.append("Replaced "+c.name+" with active-only book uniqueness to allow borrowing after return.")
+            continue
         if c.kind=='CHECK' and cond:
             out.append(prefix+'CHECK ('+cond+');')
         elif c.kind=='UNIQUE' and cols:
@@ -86,6 +107,10 @@ def compile_sql(d):
             continue
         cols=', '.join((q(a.column)+' '+(a.direction or '')).strip() for a in idx.columns)
         out.append(f'CREATE INDEX {q(idx.name)} ON {q(idx.entity)} USING {idx.method} ({cols})'+(' WHERE '+cond if cond else '')+';')
+    if single and not any(t=="borrowings" and cols==("book_id",) and predicate.strip(" ()")=='"returned_date" IS NULL'
+                          for t,cols,predicate in partial):
+        out.append('CREATE UNIQUE INDEX forma_one_active_book ON borrowings(book_id) WHERE returned_date IS NULL;')
+        notes.append("Enforced one active borrowing per book using the saved single-copy answers.")
     if library(d):
         if not any(t=='borrowings' and cols==('copy_id',) and predicate.upper()=='"RETURNED_AT" IS NULL' for t,cols,predicate in partial):
             out.append('CREATE UNIQUE INDEX forma_one_active_copy ON borrowings(copy_id) WHERE returned_at IS NULL;')

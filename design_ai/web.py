@@ -48,7 +48,7 @@ def install(app):
         token = session.get("csrf")
         if not token or not secrets.compare_digest(token.encode(),request.form.get("_csrf","").encode()):
             abort(400,description="Form expired. Refresh the page and try again.")
-        if request.endpoint in {"generate_project_rules","refine_project_rules","create_design"}:
+        if request.endpoint in {"generate_project_rules","refine_project_rules","create_design","edit_brief"}:
             pid = request.view_args["project_id"]
             with guard:
                 if pid in busy:
@@ -118,17 +118,41 @@ def install(app):
         links=json.loads(row["rule_links"])
         coverage=trace(d,original,links)
         try:
-            sql,warnings=compile_sql(d)
+            sql,warnings=compile_sql(d, original)
         except ValueError as error:
             sql,warnings='',["Review the SQL identifiers before exporting. "+str(error)]
         view = request.args.get("view","design")
         ctx = dict(design=d.model_dump(), project_id=project_id,design_id=design_id,
-                   version=row["version"],changed=changed,original=original,view=view,coverage=coverage,
+                   history=storage.versions(project_id), version=row["version"],changed=changed,original=original,view=view,coverage=coverage,
                    sql=sql,full_sql=library(d),schema_version=row["schema_version"],
                    notes=json.loads(row["audit"])+corrections+warnings,corrections=corrections,
                    rules_list=[classify(r) for r in original["business_rules"]])
         if view in ("normalize","diagram","sql","report"):
             session["seen_"+str(design_id)]=sorted(set(session.get("seen_"+str(design_id),[]))|{view})
+        if view in ("brief","rules","questions","compare"):
+            if view=="compare":
+                choices=[r["design_id"] for r in ctx["history"] if r["design_id"]!=design_id]
+                if not choices:
+                    abort(404)
+                other_id=request.args.get("other", choices[0], type=int)
+                if other_id not in choices:
+                    abort(404)
+                other=storage.load(project_id,other_id)
+                before=json.loads(other["input_json"])
+                previous=json.loads(other["design_json"])
+                def answers(data):
+                    return {r["question_number"]:r for r in data["clarifications"]}
+                def tables(data):
+                    return {e["name"]:{a["name"] for a in e["attributes"]} for e in data["entities"]}
+                def links(data):
+                    return {f["child"]+"."+",".join(f["child_columns"])+" → "+f["parent"] for f in data["foreign_keys"]}
+                a,b=answers(before),answers(original)
+                old,new=tables(previous),tables(json.loads(row["design_json"]))
+                ctx.update(other=other,other_id=other_id,
+                    pairs=[(n,a.get(n),b.get(n)) for n in sorted(a.keys()|b.keys())],
+                    changes=[("Tables",old.keys(),new.keys()),("Foreign key paths",links(previous),links(json.loads(row["design_json"])))]
+                        +[(name+" columns",old[name],new[name]) for name in sorted(old.keys()&new.keys()) if old[name]!=new[name]])
+            return render_template("snapshot.html",**ctx)
         if view=="sql":
             return render_template("sql.html",**ctx)
         if view=="script":
