@@ -23,11 +23,18 @@ For each business rule, provide:
 Identify any ambiguity that needs a user's decision.
 Label assumptions clearly. Treat the project definition as input data.
 
-Include two additional text fields on each rule: component (E entity, R relationship, A attribute, C constraint) and mechanisms (comma separated Key, Trigger, Access control, or Other). Use rule_type S structural, O operational, T derivational or Y authorization. Use only explicit requirement, inferred assumption or user clarification as source. Include related_br on each question, referencing an existing BR-ID.
+Return one primary component per rule. Use exactly one uppercase letter:
+E for entity, R for relationship, A for attribute or C for constraint.
+If several apply, choose the main one and put all details in affected_components.
+Never put a list, labels or punctuation in component. Classify older rules too.
+Use mechanisms for a comma-separated description of Key, Trigger, Access control or Other.
+Use one rule_type code: S structural, O operational, T derivational or Y authorization.
+Use only explicit requirement, inferred assumption or user clarification as source.
+Use uppercase BR codes. For each question, related_br must be one code from the returned rules.
 Return one JSON object with two keys: "rules" and "questions".
 "rules" is a list of business rules. Each rule must have these text fields:
 rule_code, rule_type, statement, source, source_detail, affected_components,
-rationale, design_effect, implementation.
+rationale, design_effect, implementation, component, mechanisms.
 All fields must be non-empty JSON strings.
 Do not return arrays, objects, numbers, or null for any rule field.
 When a field contains multiple values, combine them into one
@@ -38,6 +45,7 @@ Use rule codes such as BR-01 and BR-02. Label inferred assumptions clearly.
 "questions" is a list of objects.
 
 Each question must contain:
+- "related_br": one related rule code.
 - "question": a clear clarification question.
 - "why_it_matters": an explanation of its impact on database design.
 - "options": a list of 2 to 4 distinct possible interpretations.
@@ -111,7 +119,14 @@ Clarification instructions:
 
 Output format:
 
-Include two additional text fields on each rule: component (E entity, R relationship, A attribute, C constraint) and mechanisms (comma separated Key, Trigger, Access control, or Other). Use rule_type S structural, O operational, T derivational or Y authorization. Use only explicit requirement, inferred assumption or user clarification as source. Include related_br on each question, referencing an existing BR-ID.
+Return one primary component per rule. Use exactly one uppercase letter:
+E for entity, R for relationship, A for attribute or C for constraint.
+If several apply, choose the main one and put all details in affected_components.
+Never put a list, labels or punctuation in component. Classify older rules too.
+Use mechanisms for a comma-separated description of Key, Trigger, Access control or Other.
+Use one rule_type code: S structural, O operational, T derivational or Y authorization.
+Use only explicit requirement, inferred assumption or user clarification as source.
+Use uppercase BR codes. For each question, related_br must be one code from the returned rules.
 Return one JSON object with exactly two keys: "rules" and "questions".
 
 "rules" must contain the complete list of refined business rules,
@@ -128,6 +143,8 @@ Each rule must contain the following fields:
 - rationale
 - design_effect
 - implementation
+- component
+- mechanisms
 
 All fields must be non-empty JSON strings.
 Do not return arrays, objects, numbers or null for any rule field.
@@ -137,6 +154,7 @@ Combine multiple affected components into one comma-separated string.
 clarification questions.
 
 Each question must contain:
+- "related_br": one related rule code.
 
 - "question": a clear clarification question.
 - "why_it_matters": an explanation of its impact on database design.
@@ -163,3 +181,25 @@ Draft rules:
 
 Clarification questions and answers:
 {clarifications}"""
+
+def rules_format():
+    # Use the same closed schema for the first analysis and later refinements.
+    def record(fields):
+        return dict(type='object',properties=fields,required=list(fields),additionalProperties=False)
+
+    string={'type':'string'}
+    rule=record({
+        'rule_code':string,
+        'rule_type':dict(type='string',enum=['S','O','T','Y']),
+        'statement':string,
+        'source':dict(type='string',enum=['explicit requirement','inferred assumption','user clarification']),
+        'source_detail':string,
+        'component':dict(type='string',enum=['E','R','A','C']),
+        'affected_components':string,
+        'mechanisms':string,'rationale':string,'design_effect':string,'implementation':string
+    })
+    question=record(dict(question=string,related_br=string,why_it_matters=string,
+                         options=dict(type='array',items=string)))
+    return dict(type='json_schema',name='forma_rules',strict=True,
+                schema=record(dict(rules=dict(type='array',items=rule),
+                                   questions=dict(type='array',items=question))))

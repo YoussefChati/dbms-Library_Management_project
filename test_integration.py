@@ -201,3 +201,48 @@ class Integration(unittest.TestCase):
         for field in ('source','rule_type','rule_code'):
             with self.assertRaises(ValueError):classify({**self.rule,field:'unknown'},True)
         self.assertEqual(database.get_clarification_questions(1)[0]['related_br'],'BR-03')
+
+    def test_spelling_variants(self):
+        from design_ai.review import classify
+        for value,expected in [(' e ','E'),('Constraint','C'),('R (Relationship)','R'),
+                               ('Attribute (A)','A'),(['R'],'R'),('E — Entity','E')]:
+            self.assertEqual(classify({**self.rule,'component':value},True)['component'],expected)
+
+    def test_ambiguous_component_preserves_design(self):
+        path=self.stored()
+        before=database.get_business_rules(1)
+        with patch('app.request_rules',return_value=dict(rules=[dict(self.rule,component='E, R')],questions=[])):
+            res=self.post(self.path+'/refine')
+        self.assertEqual(res.status_code,422)
+        self.assertIn(b'BR-03',res.data)
+        self.assertEqual(database.get_business_rules(1),before)
+        self.assertEqual(self.web.get(path+'/json').json,self.design.model_dump())
+
+    def test_refine_with_component_label(self):
+        with patch('app.request_rules',return_value=dict(rules=[dict(self.rule,component='Constraint (C)')],questions=[])):
+            self.assertEqual(self.post(self.path+'/refine').status_code,303)
+        self.assertEqual(database.get_business_rules(1)[0]['component'],'C')
+
+    def test_rules_request_contract(self):
+        import app,json
+        from openai import OpenAI,DefaultHttpxClient
+        if DefaultHttpxClient.__mro__[1].__module__.startswith('httpx2'):
+            import httpx2 as http
+        else:
+            import httpx as http
+        def reply(req):
+            fmt=json.loads(req.content)['text']['format']
+            self.assertEqual(fmt['type'],'json_schema')
+            self.assertTrue(fmt['strict'])
+            item=fmt['schema']['properties']['rules']['items']
+            self.assertIn('component',item['required'])
+            self.assertEqual(set(item['properties']['component']['enum']),set('ERAC'))
+            rule={k:self.rule[k] for k in item['required']}
+            content=dict(type='output_text',text=json.dumps(dict(rules=[rule],questions=[])),annotations=[])
+            message=dict(type='message',id='msg_1',role='assistant',status='completed',content=[content])
+            return http.Response(200,json=dict(id='resp_test',object='response',created_at=1234567890,
+                status='completed',model='offline',output=[message]))
+        transport=http.MockTransport(reply)
+        with OpenAI(api_key='offline',http_client=DefaultHttpxClient(transport=transport,trust_env=False)) as client:
+            with patch.dict('os.environ',OPENAI_API_KEY='offline'),patch.object(app,'OpenAI',return_value=client):
+                self.assertEqual(self.post(self.path+'/refine').status_code,303)

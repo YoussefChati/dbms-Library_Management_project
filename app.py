@@ -5,7 +5,7 @@ from design_ai.review import classify
 from flask import flash
 from contextlib import closing
 from openai import OpenAI
-from prompts import build_rule_refinement_prompt, build_business_rules_prompt
+from prompts import build_rule_refinement_prompt, build_business_rules_prompt, rules_format
 import re
 
 import os
@@ -33,9 +33,11 @@ def request_rules(prompt):
     response = client.responses.create(
         model=os.getenv("OPENAI_RULE_MODEL","gpt-5.4-mini"),
         input = prompt,
-        text={"format": {"type": "json_object"}},
+        text={"format": rules_format()},
         store = False,
     )
+    if response.status != "completed":
+        abort(422, description="The rule analysis was interrupted. No changes saved.")
     try:
         return json.loads(response.output_text)
     except (ValueError, TypeError):

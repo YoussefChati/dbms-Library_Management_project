@@ -4,6 +4,22 @@ from .schema import Design
 TYPES={'structural':'S','operational':'O','derivational':'T','authorization':'Y'}
 SOURCES={'explicit requirement':'Explicit','inferred assumption':'Inferred','user clarification':'Clarified'}
 
+COMPONENTS={'E':'Entity','R':'Relationship','A':'Attribute','C':'Constraint'}
+
+def component_code(value, code):
+    """Accept spelling differences, but never guess between conflicting categories."""
+    if isinstance(value,list) and len(value)==1:
+        value=value[0]
+    if isinstance(value,str):
+        value=value.strip().casefold()
+        for short,label in COMPONENTS.items():
+            a,b=short.lower(),label.lower()
+            if value in (a,b) or re.fullmatch(
+                rf"(?:{a}\s*(?:\(\s*{b}\s*\)|[-–—:]\s*{b}|\s+{b})|{b}\s*\(\s*{a}\s*\))",value):
+                return short
+    raise ValueError(f"{code}: expected one ER component (E, R, A or C). No changes saved.")
+
+
 def classify(rule,strict=False):
     r=dict(rule)
     code=r['rule_code'].strip().upper()
@@ -14,8 +30,9 @@ def classify(rule,strict=False):
         raise ValueError('Invalid rule code, type or source.')
     tip=r['implementation'].lower()
     component=r.get('component') or ('R' if 'foreign key' in tip or 'relationship' in tip else 'C' if kind in ['O','Y'] else 'A' if 'column' in tip else 'E')
-    if not isinstance(component,str) or component not in ('E','R','A','C'):
-        raise ValueError('Invalid ER component.')
+    if strict and 'component' in r and not r['component']:
+        raise ValueError(f"{code}: missing ER component. No changes saved.")
+    component=component_code(component,code)
     flags=r.get('mechanisms') or ', '.join(label for label,condition in [
         ('Key',bool(re.search(r'\b(key|pk|fk|unique)\b',tip))),('Trigger','trigger' in tip),
         ('Access control',kind=='Y' or 'grant' in tip)] if condition) or 'Other'
