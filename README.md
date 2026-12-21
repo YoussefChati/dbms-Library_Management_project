@@ -1,49 +1,88 @@
-# Forma • Database design studio
+# Forma · Database Design Studio
 
-Forma turns a seven-field project brief into reviewable PostgreSQL design proposals. The local Flask app stores project definitions, rules, clarification options and answers, and versioned designs in SQLite. The application connects to OpenAI for extraction, refinement and new design generation only. Reading a saved version, normalizing, plotting and exporting it are local operations.
+Forma is a Flask application that turns project requirements into a PostgreSQL design you can inspect, revise and export. Change a business rule, generate another version and compare the two designs without losing the original.
 
-## Running locally
+**Python · Flask · SQLite · PostgreSQL · Pydantic · OpenAI**
 
-From the source folder in Windows PowerShell, use Python 3.12 or 3.13.
+![Forma workspace showing a library project with two saved designs and shortcuts to the schema, normalization, ER diagram, SQL and export](docs/screenshots/workspace.png)
+
+## How a business rule changes the schema
+
+A library has three copies of the same book. Can two members borrow it at the same time?
+
+They can borrow different copies. To enforce this, the design separates a title in `books` from its physical inventory in `copies`. Each loan references a specific copy. A partial unique index prevents two active loans for that copy while keeping its borrowing history.
+
+```sql
+CREATE UNIQUE INDEX borrowings_one_active_copy_uk
+ON borrowings (copy_id)
+WHERE returned_at IS NULL;
+```
+
+![Physical Crow’s Foot diagram with seven library tables and a relationship inspector showing how each loan references a member](docs/screenshots/erd.png)
+
+What if the library has one copy per title and tracks one author per book? In the second sample design, loans reference books directly and each book stores an author key. That removes two tables. The comparison view shows which answers changed.
+
+<details>
+<summary>Compare the two library designs</summary>
+
+![Saved clarification answers for two versions with changes in authorship and copy tracking](docs/screenshots/compare.png)
+
+</details>
+
+## From requirements to SQL
+
+| Stage | What you can do |
+| --- | --- |
+| Requirements | Describe the domain, primary entity, constraints, advanced feature, access policy, reporting needs and common tasks. |
+| Analysis | Review and edit stakeholders, features and use cases before generating rules. |
+| Business rules | Inspect explicit, inferred and clarified rules and their sources. |
+| Clarification | Resolve ambiguous requirements and refine the rules. |
+| Schema | Review tables, keys, relationships, constraints, indexes, operations and permissions. |
+| Normalization | Explore 0NF through 3NF using sample records and dependencies derived from the proposed design. |
+| ER diagram | Inspect cardinality and optionality in logical and physical Crow’s Foot views. |
+| SQL | Inspect PostgreSQL statements and review notes before running anything. |
+| Export | Download SQL, draw.io diagrams, JSON snapshots, PlantUML sources and a printable report. |
+
+<details>
+<summary>See the stakeholder analysis</summary>
+
+![Administrator, volunteer and member profiles in the editable analysis step](docs/screenshots/analysis.png)
+
+</details>
+
+## Run locally
+
+Use Python 3.12 or 3.13. From the repository root in Windows PowerShell, run
 
 ```powershell
 py -m venv .venv
 $py = ".\.venv\Scripts\python.exe"
 & $py -m pip install -r requirements.txt
-& $py -m unittest design_ai.test_design test_integration
 & $py -m flask --app app:app run
 ```
 
-Open http://127.0.0.1:5000/ in a current browser. An empty workspace is expected on a clean installation. Startup creates tables and adds missing columns. Keep the service on localhost. It is a single-user classroom tool. No authentication or multi-tenant isolation is provided.
+Open [localhost:5000](http://127.0.0.1:5000/). A fresh installation starts with an empty workspace. Create a project to explore the editable analysis. The screenshots use sample library records.
 
-Set OPENAI_API_KEY in the local environment or an untracked .env file before making live requests. Only supply data you are permitted to send to the provider. Optional overrides are OPENAI_RULE_MODEL, OPENAI_DESIGN_MODEL and FLASK_SECRET_KEY. Both models default to gpt-5.4-mini. New generation can consume credits. There are no automatic retries.
+For live generation, set `OPENAI_API_KEY` in your environment before starting Flask. Rule extraction, refinement and new designs send project data to OpenAI and may incur charges. Use synthetic examples and keep credentials and local databases out of Git.
 
-## Workflow
+### Tests
 
-1. Create a project with domain, primary entity, constraint, advanced feature, access, reporting and tasks.
-2. Generate and inspect rules. S, O, T and Y mean structural, operational, derivational and authorization. E, R, A and C mean entity, relationship, attribute and constraint. Asterisks identify suggested classifications for older records.
-3. Answer each question. Refine after updates. Additional questions repeat this cycle.
-4. Generate a schema or open a version. Use Versions to regenerate after changes. Current edits leave the saved snapshots intact. Check traceability and read the proposed explanations before accepting design decisions.
-5. Normalize displays a possible reconstruction with synthetic examples, using declared keys, atomic fields and dependencies from mandatory lookups. Review any additional dependencies implied by business policy.
-6. Inspect both diagrams. The logical view can collapse a pure bridge. Drag positions are local to the browser. Draw.io downloads use the initial arrangement.
-7. Review SQL, including warnings. The application does not execute it.
-8. Export all saves original and reviewed design JSON, inputs, traceability, prompts, diagrams, operation sequence sources, an HTML report and SQL. Print the report to PDF. AI assistance was used for implementation and testing. Current prompt templates with snapshot inputs are distinct from historical request logs.
+Stop Flask with Ctrl+C and run the test suite in the same terminal.
 
-## Local data and compatibility
+```powershell
+& $py -m unittest -q
+```
 
-Set `$env:FORMA_PROJECT = "8"` before launching to limit the workspace to an existing project. Use `Remove-Item Env:FORMA_PROJECT -ErrorAction SilentlyContinue` and restart to restore the full workspace. This is a presentation filter and permits edits. Archive and duplicate-brief controls appear in normal mode.
+## Implementation
 
-The installer supplied separately backs up replacement files and projects.db in a sibling folder, then updates code including prompts.py. Stop Flask first. To restore, stop Flask and copy the backup over the project. Restoring a database discards changes after the backup. Keep databases, backup folders, exports and secrets out of source control. Run `python package_source.py` for a source-only ZIP.
+- [System analysis](system_analysis.py) builds editable drafts from the brief. The library template includes proposed use cases. Other domains start with a general outline.
+- [Rule prompts](prompts.py) and [Flask routes](app.py) combine the brief, analysis and clarification answers.
+- [Schema models](design_ai/schema.py) check response structure. [Validation](design_ai/validation.py) checks key references, compatible types, relationship consistency and permissions.
+- [Storage](design_ai/storage.py) saves each version and its inputs in a SQLite transaction. Reading a saved design and exporting it work locally.
+- [SQL generation](design_ai/sql.py) compiles supported PostgreSQL statements. Forma leaves execution to the user. Specialized transactions, triggers and reports depend on the schema and require review.
 
-## PostgreSQL verification
+Forma is a single-user local application. It has no authentication or tenant isolation. Keep it on localhost.
 
-The core compiler handles typed columns, keys, referential actions, supported conditions, indexes and role grants. Unsupported expressions produce review notes. The Project 17 extension targets the seven-table library layout with the submitted names. It adds copy-state synchronization, pickup and return checks, sample data, checkout and return transactions, and three reports. Other layouts need their own operational SQL and reporting review. A design proposal is not a guarantee of domain correctness.
+## Project background
 
-Use a fresh disposable PostgreSQL 16 instance with an empty database, a schema creator with CREATEROLE, and unused role names. PostgreSQL roles are cluster-wide. Review the script before running it once with `psql -X -v ON_ERROR_STOP=1 -d your_database -f postgres.sql`. The sample uses explicit IDs. The expected average is 8.00 hours over three fulfilled reservations. The generated NOLOGIN roles must be assigned to actual accounts separately. No real borrowers or personal records are needed.
-
-## Source map
-
-- app.py and prompts.py handle project input, rule extraction and refinement.
-- database.py defines SQLite persistence. design_service.py checks readiness and builds the input snapshot.
-- design_ai contains the response contract, semantic checks, version storage, normalization, diagrams, SQL and export logic.
-- templates and static provide the web interface. test_integration.py uses temporary databases and simulated AI responses.
+Developed by **Youssef Chati** for Database Management Systems at Beykoz University. The assigned case study was Project 17, Library Management. AI tools assisted with development and testing.
