@@ -18,7 +18,7 @@
         {% endfor %}
     </dl>
 
-{% if project_id and not focus %}<form class="row" method="post" action="/projects/{{ project_id }}/manage"><input type="hidden" name="_csrf" value="{{ csrf }}"><a class="quiet" href="/projects/{{ project_id }}/edit">{{ 'Edit as new project' if history or rules or questions else 'Edit requirements' }}</a><button class="quiet" name="action" value="{{ 'restore' if answers.archived else 'archive' }}">{{ 'Restore' if answers.archived else 'Archive' }}</button></form>{% endif %}
+{% if project_id and not focus %}<form class="row" method="post" action="/projects/{{ project_id }}/manage"><input type="hidden" name="_csrf" value="{{ csrf }}"><a class="quiet" href="/projects/{{ project_id }}/edit">{{ 'Edit as new project' if history or rules or questions or analysis_state[1] else 'Edit requirements' }}</a><button class="quiet" name="action" value="{{ 'restore' if answers.archived else 'archive' }}">{{ 'Restore' if answers.archived else 'Archive' }}</button></form>{% endif %}
     {% if project_id is not defined %}
         <details><summary>Edit requirements</summary>{% include 'brief_form.html' %}</details>
 
@@ -38,8 +38,10 @@
 
     </section>{% else %}
 
-<a class="btn" href="#rules">Continue to rules →</a></section><section id="rules">{% if rules and not blocked %}<a class="btn" href="#versions">Continue to schema →</a>{% endif %}
-        <h2>Business rules</h2>{% if rules %}<p>Open a rule to see its source and implementation. <a href="#questions">Review answers and refine →</a></p>{% endif %}
+<a class="btn" href="/projects/{{ project_id }}/analysis">Continue to system analysis →</a></section><section id="rules">{% if rules and not blocked %}<a class="btn" href="#versions">Continue to schema →</a>{% endif %}
+        <h2>Business rules</h2>
+        <p><a href="/projects/{{ project_id }}/analysis">Review stakeholders and use cases →</a></p>
+        {% if analysis_state[1]!=analysis_state[2] and rules %}<p class="bar">Analysis changed. Complete clarification and refine to apply it.</p>{% endif %}{% if rules %}<p>Open a rule to see its source and implementation. <a href="#questions">Review answers and refine →</a></p>{% endif %}
 
         {% if rules %}
 
@@ -51,7 +53,7 @@
 
             <p>No business rules saved yet.</p>
 
-            {% if not questions %}
+            {% if not analysis_state[1] %}<p>Review and save the system analysis before generating rules.</p>{% elif not questions %}
 
                 <form
                     method="post"

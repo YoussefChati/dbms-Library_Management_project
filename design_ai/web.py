@@ -1,4 +1,5 @@
 """Flask endpoints for the local project designer."""
+import system_analysis as sa
 import json
 import os
 import secrets
@@ -48,7 +49,7 @@ def install(app):
         token = session.get("csrf")
         if not token or not secrets.compare_digest(token.encode(),request.form.get("_csrf","").encode()):
             abort(400,description="Form expired. Refresh the page and try again.")
-        if request.endpoint in {"generate_project_rules","refine_project_rules","create_design","edit_brief"}:
+        if request.endpoint in {"generate_project_rules","refine_project_rules","create_design","edit_brief","analysis"}:
             pid = request.view_args["project_id"]
             with guard:
                 if pid in busy:
@@ -127,6 +128,10 @@ def install(app):
                    sql=sql,full_sql=library(d),schema_version=row["schema_version"],
                    notes=json.loads(row["audit"])+corrections+warnings,corrections=corrections,
                    rules_list=[classify(r) for r in original["business_rules"]])
+        ctx.update(analysis=original.get("analysis") or sa.draft(original["project"],True),
+                   reconstructed_analysis=not original.get("analysis"), sequence=sa.sequence)
+        if view=="analysis":
+            return render_template("analysis.html",**ctx)
         if view in ("normalize","diagram","sql","report"):
             session["seen_"+str(design_id)]=sorted(set(session.get("seen_"+str(design_id),[]))|{view})
         if view in ("brief","rules","questions","compare"):

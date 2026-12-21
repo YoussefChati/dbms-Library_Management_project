@@ -10,6 +10,7 @@ import re
 
 import os
 import database
+import system_analysis as sa
 from design_ai.web import install, review_data
 
 app = Flask(__name__)
@@ -80,6 +81,7 @@ def view_project(project_id):
         "review.html",
         fields = PROJECT_FIELDS,
         answers = project,
+        analysis_state=sa.read(project_id),
         project_id = project_id,
         rules = [classify(r) for r in get_business_rules(project_id) if r["rule_code"].upper()!="SAMPLE-01"],
         questions = get_clarification_questions(project_id),
@@ -151,7 +153,9 @@ def generate_project_rules(project_id):
 
     # Generate the AI prompt and request the analysis
     prompt = build_business_rules_prompt(project, PROJECT_FIELDS)
-    result = request_rules(prompt)
+    body, rev, applied = sa.read(project_id)
+    analysis_state = (body or sa.draft(project), rev, applied)
+    result = request_rules(prompt + sa.supplement(analysis_state[0]))
 
     if not isinstance(result, dict):
         abort(422, description="Invalid AI response.")
@@ -220,10 +224,10 @@ def generate_project_rules(project_id):
         save_initial_analysis(
             project_id,
             generated_rules,
-            generated_questions
+            generated_questions, analysis_state=analysis_state
         )
 
-    except ValueError as error:
+    except (ValueError, database.StaleClarificationError) as error:
         abort(409, description=str(error))
 
     # Redirect to the saved project
@@ -267,7 +271,9 @@ def refine_project_rules(project_id):
         project, PROJECT_FIELDS, rules, questions
     )
 
-    result = request_rules(prompt)
+    body, rev, applied = sa.read(project_id)
+    analysis_state = (body or sa.draft(project), rev, applied)
+    result = request_rules(prompt + sa.supplement(analysis_state[0]))
 
     # Validate the AI response
     if not isinstance(result, dict):
@@ -367,14 +373,14 @@ def refine_project_rules(project_id):
             project_id,
             refined_rules,
             new_questions,
-            expected_fingerprint=expected_fingerprint
+            analysis_state=analysis_state, expected_fingerprint=expected_fingerprint
         )
 
     except StaleClarificationError:
         abort(
             409,
             description=(
-                "Your clarification answers changed while "
+                "Your analysis or clarification answers changed while "
                 "the business rules were being refined. "
                 "Please review your answers and refine again."
             )
@@ -464,7 +470,7 @@ def edit_brief(project_id):
         if request.method=="POST":
             db.execute("BEGIN IMMEDIATE")
         derived=any(db.execute(f"SELECT 1 FROM {table} WHERE project_id=? LIMIT 1",(project_id,)).fetchone()
-                    for table in ("business_rules","clarification_questions","database_designs"))
+                    for table in ("business_rules","clarification_questions","database_designs","project_analysis"))
         if request.method=="GET":
             return render_template("edit.html",fields=PROJECT_FIELDS,answers=project,editing=project_id,derived=derived)
         if derived:
@@ -472,6 +478,36 @@ def edit_brief(project_id):
         values=[request.form.get(k,"").strip() for k in PROJECT_FIELDS]
         if not all(values):
             abort(400,description="Complete all seven requirements.")
+        db.execute("DELETE FROM project_analysis WHERE project_id=?", (project_id,))
         db.execute("UPDATE projects SET "+", ".join(k+"=?" for k in PROJECT_FIELDS)+" WHERE id=?",(*values,project_id))
     flash("Requirements saved.")
     return redirect(url_for("view_project",project_id=project_id),303)
+
+@app.route('/projects/<int:project_id>/analysis',methods=['GET','POST'])
+def analysis(project_id):
+    project=get_project(project_id)
+    if not project: abort(404)
+    body,rev,applied=sa.read(project_id)
+    if request.method=='POST':
+        try:
+            new=json.loads(request.form.get('body',''))
+            sa.validate(new)
+        except (ValueError,TypeError,AttributeError,KeyError,RecursionError) as exc:
+            abort(400,description='Invalid analysis. '+str(exc)[:140])
+        with closing(database.get_connection()) as db,db:
+            db.execute('BEGIN IMMEDIATE')
+            latest=sa.read(project_id,db)
+            if latest[1]!=request.form.get('revision',type=int) or latest[1]!=rev:
+                abort(409,description='Analysis changed. Reload before editing.')
+            if new!=body:
+                db.execute('INSERT OR REPLACE INTO project_analysis VALUES(?,?,?,?)',
+                           (project_id,json.dumps(new,ensure_ascii=False),rev+1,latest[2]))
+        tab=request.args.get('stay')
+        if tab in ('','overview','actors','cases'):
+            flash('Saved locally.')
+            return redirect(url_for('analysis',project_id=project_id,_anchor=tab or 'overview'),303)
+        flash('Analysis saved. Use Generate initial rules or Refine rules to apply it.')
+        return redirect(url_for('view_project',project_id=project_id,_anchor='rules'),303)
+    return render_template('analysis.html',project_id=project_id,view='analysis',
+        analysis_state=(body,rev,applied),analysis=body or sa.draft(project),
+        sequence=sa.sequence,rules=get_business_rules(project_id),**review_data(project_id))

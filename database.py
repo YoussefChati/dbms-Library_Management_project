@@ -332,7 +332,7 @@ def save_clarification_answer(project_id, question_number, answer):
     finally:
         connection.close()
 
-def save_initial_analysis(project_id, rules, questions):
+def save_initial_analysis(project_id, rules, questions, analysis_state=None):
     if not rules:
         raise ValueError("At least one business rule is required.")
 
@@ -355,6 +355,8 @@ def save_initial_analysis(project_id, rules, questions):
             if existing:
                 raise ValueError("This project already has an analysis.")
 
+            import system_analysis
+            system_analysis.apply(connection, project_id, analysis_state)
             insert_business_rules(connection, project_id, rules)
 
             append_clarification_questions(
@@ -370,7 +372,7 @@ def update_business_rules(
     rules,
     new_questions=(),
     *,
-    expected_fingerprint
+    expected_fingerprint, analysis_state=None
 ):
     sql = """
         INSERT INTO business_rules(
@@ -403,6 +405,8 @@ def update_business_rules(
         with connection:
             connection.execute("BEGIN IMMEDIATE")
 
+            import system_analysis
+            system_analysis.apply(connection, project_id, analysis_state)
             # Retrieve the latest clarification inputs
             current_questions = fetch_clarification_questions(
                 connection,
@@ -1631,6 +1635,11 @@ def create_report_attributes_table():
         connection.close()
 
 def init_db():
+    with get_connection() as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS project_analysis(
+            project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+            body TEXT NOT NULL, revision INTEGER NOT NULL, applied INTEGER NOT NULL)""")
+    conn.close()
     create_projects_table()
     create_business_rules_table()
     create_clarification_questions_table()

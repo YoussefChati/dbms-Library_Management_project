@@ -167,3 +167,122 @@ class Integrity(unittest.TestCase):
         reconcile_links(d,audit)
         self.assertEqual(len(audit),1)
         self.assertIn('bad',audit[0])
+
+class BridgeTests(unittest.TestCase):
+    def test_duplicate_authorship(self):
+        from .generate import reconcile_links
+        from .diagram import diagram
+        p,d=example()
+        d.relationships[0].name='books_have_authors'
+        for f in d.foreign_keys[:2]:
+            f.relationship=f.parent+'_links'
+            d.relationships.append(d.relationships[1].model_copy(update=dict(
+                name=f.relationship,source=f.parent,target=f.child)))
+        with self.assertRaisesRegex(ValueError,'Relationship lacks foreign keys: books_have_authors'):
+            validate(d.model_dump(),p)
+        audit=[]
+        clean=reconcile_links(d,audit)
+        validate(clean.model_dump(),p)
+        self.assertEqual(len(audit),4)
+        self.assertEqual(len(d.relationships),8)
+        self.assertEqual(len(clean.relationships),6)
+        self.assertEqual(len(diagram(clean,{'business_rules':[]},True)['edges']),7)
+
+    def test_missing_bridge_not_invented(self):
+        from .generate import reconcile_links
+        p,d=example()
+        d.foreign_keys.pop(0)
+        with self.assertRaisesRegex(ValueError,'Incomplete junction'):
+            validate(reconcile_links(d).model_dump(),p)
+
+    def test_conflicting_bridge_blocked(self):
+        from .generate import reconcile_links
+        p,d=example()
+        d.relationships.append(d.relationships[0].model_copy(update={'name':'Other credits'}))
+        with self.assertRaisesRegex(ValueError,'lacks foreign keys'):
+            validate(reconcile_links(d).model_dump(),p)
+
+class PhysicalLegTests(unittest.TestCase):
+    def setUp(self):
+        self.p,self.d=example()
+        self.d.relationships.pop(0)
+        for f in self.d.foreign_keys[:2]:
+            f.relationship=f.parent+'_book_authors'
+            self.d.relationships.append(self.d.relationships[0].model_copy(update=dict(
+                name=f.relationship,source=f.parent,target=f.child,source_max='N',target_max='N',
+                source_min=1,target_min=0)))
+
+    def test_actual_warning_and_diagrams(self):
+        from .generate import reconcile_links
+        from .diagram import diagram
+        with self.assertRaisesRegex(ValueError,'Expected junction for books_book_authors'):
+            validate(self.d.model_dump(),self.p)
+        audit=[]
+        fixed=reconcile_links(self.d,audit)
+        validate(fixed.model_dump(),self.p)
+        self.assertEqual(len(audit),2)
+        self.assertEqual(self.d.relationships[-1].source_max,'N')
+        self.assertEqual(len(diagram(fixed,{'business_rules':[]},True)['edges']),7)
+        self.assertEqual(len(diagram(fixed,{'business_rules':[]},False)['edges']),6)
+
+    def test_reverse(self):
+        from .generate import reconcile_links
+        r=self.d.relationships[-1]
+        r.source,r.target=r.target,r.source
+        r.source_min,r.target_min=0,1
+        fixed=reconcile_links(self.d)
+        validate(fixed.model_dump(),self.p)
+        self.assertEqual(fixed.relationships[-1].target_min,0)
+
+    def test_bad_junction_key(self):
+        from .generate import reconcile_links
+        next(e for e in self.d.entities if e.name=='book_authors').keys[0].columns=['author_id']
+        with self.assertRaisesRegex(ValueError,'Expected junction'):
+            validate(reconcile_links(self.d).model_dump(),self.p)
+
+    def test_physical_and_logical(self):
+        from .generate import reconcile_links
+        self.d.relationships.append(example()[1].relationships[0])
+        fixed=reconcile_links(self.d)
+        validate(fixed.model_dump(),self.p)
+        self.assertEqual([f.relationship for f in fixed.foreign_keys[:2]],['Authorship','Authorship'])
+
+
+class PairMetadataTests(unittest.TestCase):
+    def setUp(self):
+        self.payload, self.design = example()
+        self.pair = self.design.constraints[0].model_copy(deep=True)
+        self.pair.name = "uq_book_authors_pair"
+        self.pair.entity = "book_authors"
+        self.pair.condition = None
+        self.pair.method = "TABLE_CONSTRAINT"
+        self.pair.attributes = []
+        self.design.constraints.append(self.pair)
+
+    def test_reproduces_then_repairs(self):
+        from .generate import reconcile_links
+        with self.assertRaisesRegex(ValueError, "Missing attributes for uq_book_authors_pair"):
+            validate(self.design.model_dump(), self.payload)
+        audit = []
+        fixed = reconcile_links(self.design, audit)
+        validate(fixed.model_dump(), self.payload)
+        self.assertEqual([a.column for a in fixed.constraints[-1].attributes], ["book_id", "author_id"])
+        self.assertTrue(any("uq_book_authors_pair" in line for line in audit))
+        self.assertFalse(self.pair.attributes)
+
+    def test_unrelated_unique_stays_invalid(self):
+        from .generate import reconcile_links
+        self.pair.name = "uq_book_authors_author"
+        with self.assertRaisesRegex(ValueError, "Missing attributes"):
+            validate(reconcile_links(self.design).model_dump(), self.payload)
+
+    def test_partial_stays_invalid(self):
+        from .generate import reconcile_links
+        self.pair.method = "PARTIAL_UNIQUE_INDEX"
+        self.pair.condition = "book_id > 0"
+        self.assertFalse(reconcile_links(self.design).constraints[-1].attributes)
+
+    def test_no_invention_without_both_references(self):
+        from .generate import reconcile_links
+        self.design.foreign_keys = [f for f in self.design.foreign_keys if f.child != "book_authors"]
+        self.assertFalse(reconcile_links(self.design).constraints[-1].attributes)

@@ -23,7 +23,7 @@
 {% if projects and projects[0].latest %}
 {% set last='/projects/'~projects[0].id~'/designs/'~projects[0].latest %}
 <h2>Continue working</h2><div class="quick">
-{% for dest,title,text in [('design','Schema','Inspect keys and access'),('normalize','Normalization','Follow each dependency'),('diagram','ER diagram','Explore relationships'),('sql','SQL','Review the script'),('report','Export','Get the report and files')] %}<a class="card" href="{{ last }}?view={{ dest }}"><small>0{{ loop.index+3 }} &nbsp; →</small><h3>{{ title }}</h3><p>{{ text }}</p></a>{% endfor %}</div>
+{% for dest,title,text in [('design','Schema','Inspect keys and access'),('normalize','Normalization','Follow each dependency'),('diagram','ER diagram','Explore relationships'),('sql','SQL','Review the script'),('report','Export','Get the report and files')] %}<a class="card" href="{{ last }}?view={{ dest }}"><small>0{{ loop.index+4 }} &nbsp; →</small><h3>{{ title }}</h3><p>{{ text }}</p></a>{% endfor %}</div>
 {% endif %}
 {% if not focus and projects %}
 <div class="row"><h2>All projects <small>{{ projects|length }}</small></h2>

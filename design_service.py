@@ -114,4 +114,10 @@ def read_design_input(connection, project_id):
         ]
     }
 
+    import system_analysis as sa
+    body,rev,applied=sa.read(project_id,connection)
+    if rev != applied:
+        raise DesignNotReadyError("System analysis changed. Refine the rules in Clarify first.")
+    if body:
+        design_input["analysis"]=body
     return design_input

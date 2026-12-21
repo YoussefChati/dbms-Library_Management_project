@@ -1,0 +1,11 @@
+<h2>System analysis</h2>
+{% if reconstructed_analysis %}<p>Reconstructed draft from the brief. This version predates saved analysis. These suggestions were not inputs to its rules.</p>{% endif %}
+<h3>Detailed description of the project</h3><p>{{ analysis.description }}</p>
+<h3>Key features and functionalities</h3>
+<table>{% for f in analysis.features %}<tr><th>{{ loop.index }}. {{ f.Feature }}</th><td>{{ f.Description }}</td></tr>{% endfor %}</table>
+<h3>Stakeholders and access</h3>
+{% for a in analysis.actors %}<h4>{{ a.Actor }} · {{ a.Classification }}</h4><table>{% for k,v in a.items() %}<tr><th>{{ k }}</th><td>{{ v }}</td></tr>{% endfor %}</table>{% endfor %}
+<h3>Use cases by actor</h3>
+<table>{% for c in analysis.cases %}<tr><th>UC-{{ '%02d'|format(loop.index) }}</th><td>{{ c['ID and Name'] }}</td><td>{{ c['Primary Actors'] }}</td></tr>{% endfor %}</table>
+{% for c in analysis.cases %}<h3>UC-{{ '%02d'|format(loop.index) }} · {{ c['ID and Name'] }}</h3>
+<table>{% for k,v in c.items() %}<tr><th>{{ k }}</th><td>{{ v }}</td></tr>{% endfor %}</table>{% endfor %}

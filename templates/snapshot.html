@@ -11,7 +11,7 @@
 <a class="btn" href="?view=design">View schema →</a>
 {% elif view=='brief' %}
 <h1>Project requirements</h1><dl class="panel">{% for k,v in original.project.items() %}<dt>{{ k.replace('_',' ')|capitalize }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
-<a class="btn" href="?view=rules">View rules →</a>
+<a class="btn" href="?view=analysis">View system analysis →</a>
 {% elif view=='rules' %}
 <h1>Business rules</h1>{% with rules=rules_list %}{% include 'rules.html' %}{% endwith %}
 <a class="btn" href="?view=questions">View answers →</a>

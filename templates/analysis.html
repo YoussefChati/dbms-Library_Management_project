@@ -1,0 +1,75 @@
+{% extends 'base.html' %}
+{% block main %}
+{% set edit = not design_id and not config.get('DEMO') %}
+<small>02 / Requirements analysis</small>
+<h1>Stakeholders &amp; use cases</h1>
+{% if reconstructed_analysis %}<p class="bar">This version predates analysis. The draft below is reconstructed from the brief and was never sent with these rules.</p>
+{% elif edit %}<p>{{ 'Saved locally' if analysis_state[1] else 'Suggested draft from your brief' }} · Review assumptions, author, actor access and frequencies. Saved answers take priority during refinement.</p>
+{% if rules %}<p>Existing designs stay unchanged. After editing, use Clarify → Refine rules to apply the analysis.</p>{% endif %}
+{% else %}<p>Saved analysis used for this version’s rules.</p>{% endif %}
+<div class="tabs" data-tabs>
+<a href="#overview">Overview</a><a href="#actors">Stakeholders · {{ analysis.actors|length }}</a>
+<a href="#cases">Use cases · {{ analysis.cases|length }}</a><a href="#links">Relationships</a><a href="#sequences">Sequence diagrams</a>
+</div>
+{% macro controls(key,idx) %}{% if edit %}<button type="button" class="quiet" onclick="modify('{{ key }}',{{ idx }})">Edit</button>{% endif %}{% endmacro %}
+{% macro add(key,title) %}{% if edit %}<button type="button" class="quiet" onclick="modify('{{ key }}',-1)">+ {{ title }}</button>{% endif %}{% endmacro %}
+<div class="analysis-content">
+<section id="overview"><div class="row"><h2>Detailed description of the project</h2>{{ controls('description',0) }}</div>
+<p>{{ analysis.description }}</p><div class="row"><h2>Key features and functionalities</h2>{{ add('features','Feature') }}</div>
+<table><thead><tr><th>#</th><th>Feature</th><th>Description</th>{% if edit %}<th>Edit</th>{% endif %}</tr></thead>
+{% for f in analysis.features %}<tr><td>{{ loop.index }}</td><td><strong>{{ f.Feature }}</strong></td><td>{{ f.Description }}</td>{% if edit %}<td>{{ controls('features',loop.index0) }}</td>{% endif %}</tr>{% endfor %}</table></section>
+<section id="actors"><div class="row"><h2>Stakeholders</h2>{{ add('actors','Stakeholder') }}</div>
+<div class="grid">{% for a in analysis.actors %}<article class="panel"><small>{{ a.Classification }} actor</small><h3>{{ a.Actor }}</h3>
+<dl>{% for k,v in a.items() %}{% if loop.index>2 %}<dt><strong>{{ k }}</strong></dt><dd>{{ v }}</dd>{% endif %}{% endfor %}</dl>{{ controls('actors',loop.index0) }}</article>{% endfor %}</div></section>
+<section id="cases"><div class="row"><h2>Use cases by primary actor</h2>{{ add('cases','Use case') }}</div>
+{% if edit %}<button class="quiet" type="button" onclick="modify('author',0)">Set author for all use cases</button>{% endif %}
+<label>Filter by actor <select onchange="document.querySelectorAll('[data-owner]').forEach(d=>d.hidden=!!this.value && d.dataset.owner!==this.value)"><option value="">All primary actors</option>{% for a in analysis.actors if a.Classification=='Primary' %}<option>{{ a.Actor }}</option>{% endfor %}</select></label>
+{% for c in analysis.cases %}<details data-owner="{{ c['Primary Actors'] }}" {{ 'open' if loop.first }}><summary>UC-{{ '%02d'|format(loop.index) }} · {{ c['ID and Name'] }} · {{ c['Primary Actors'] }}</summary>
+{{ controls('cases',loop.index0) }}{% set id=loop.index %}<table>{% for k,v in c.items() %}<tr><th>{{ k }}</th><td>{% if loop.first %}UC-{{ '%02d'|format(id) }} · {% endif %}{{ v }}</td></tr>{% endfor %}</table></details>{% endfor %}</section>
+<section id="links"><h2>Actor and use case relationships</h2><table><tr><th>Use case</th><th>Primary</th><th>Supporting</th><th>Policy to check</th></tr>
+{% for c in analysis.cases %}<tr><td>UC-{{ '%02d'|format(loop.index) }} · {{ c['ID and Name'] }}</td><td>{{ c['Primary Actors'] }}</td><td>{{ c['Secondary Actors'] }}</td><td>{{ c['Business Rules'] }}</td></tr>{% endfor %}</table></section>
+<section id="sequences"><h2>Sequence diagrams</h2>
+{% for c in analysis.cases %}<details {{ 'open' if loop.first }}><summary>UC-{{ '%02d'|format(loop.index) }} · {{ c['ID and Name'] }}</summary>
+<div class="interaction"><b>{{ c['Primary Actors'] }}</b><b>System</b><span>{{ c.Trigger }} →</span><span>{{ c['Normal Flow'] }}</span><span>← {{ c['Output data produced'] }}</span><span>{{ c.Postconditions }}</span></div>
+<pre>{{ sequence(c) }}</pre><a download="UC-{{ '%02d'|format(loop.index) }}.puml" href="data:text/plain;charset=utf-8,{{ sequence(c)|urlencode }}">Download PlantUML ↓</a></details>{% endfor %}</section>
+</div>
+<div class="bar analysis-actions">
+{% if edit %}<form method="post" id="commit"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="revision" value="{{ analysis_state[1] }}"><input type="hidden" name="body" id="bodydata" value="{{ analysis|tojson|forceescape }}"><button type="submit">Save analysis &amp; continue to rules →</button></form>
+<span>Local save · No AI charge</span>
+{% else %}<a class="btn" href="?view=rules">View saved rules →</a>{% if not config.get('DEMO') %}<a href="/projects/{{ project_id }}/analysis">Open workspace analysis →</a>{% endif %}{% endif %}</div>
+{% if edit %}
+<dialog id="editor"><form id="update" method="post"><h2 id="caption">Edit</h2><div id="fields"></div>
+<input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="revision" value="{{ analysis_state[1] }}"><input type="hidden" name="body">
+<div class="row"><button type="submit">Save changes</button><button type="button" class="quiet" onclick="this.closest('dialog').close()">Cancel</button><button type="button" class="quiet" id="remove">Remove</button></div></form></dialog>
+<script>
+const model={{ analysis|tojson }}, editor=document.querySelector('#editor'), update=document.querySelector('#update');
+function modify(key,i){
+ const single=['description','author'].includes(key), items=model[key], fields=document.querySelector('#fields');
+ const row=key==='author'?{'Created By':model.cases[0]['Created By']}:single?{Description:items}:items[Math.max(0,i)];
+ const inputs={};
+ fields.replaceChildren();
+ document.querySelector('#caption').textContent=(i<0?'Add ':'Edit ')+({author:'author for all cases',description:'description',actors:'stakeholder',cases:'use case',features:'feature'})[key];
+ for(const k of Object.keys(row)){
+   const label=document.createElement('label');label.textContent=k;
+   const choices=k==='Classification'?['Primary','Secondary']:k==='Primary Actors'?model.actors.filter(a=>a.Classification==='Primary').map(a=>a.Actor):k==='Secondary Actors'?['None',...model.actors.map(a=>a.Actor)]:null;
+   const input=document.createElement(choices?'select':'textarea');
+   if(choices)for(const name of choices)input.add(new Option(name,name));
+   if(i>=0)input.value=row[k];input.required=true; input.rows=key==="description"?6:2;inputs[k]=input;label.append(input);fields.append(label);
+ }
+ function commit(remove){
+   const copy=structuredClone(model), vals=Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value.trim()]));
+   if(key==='author')copy.cases.forEach(c=>c['Created By']=vals['Created By']);
+   else if(single)copy.description=vals.Description;
+   else if(remove)copy[key].splice(i,1);
+   else {copy[key][i<0?items.length:i]=vals;
+     if(key==='actors' && i>=0) for(const c of copy.cases)for(const k of ['Primary Actors','Secondary Actors'])if(c[k]===row.Actor)c[k]=vals.Actor;}
+   update.elements.namedItem('body').value=JSON.stringify(copy);
+   update.action=location.pathname+'?stay='+location.hash.slice(1);
+ }
+ update.onsubmit=()=>commit(false);
+ const del=document.querySelector('#remove');del.hidden=single||i<0||items.length<=1;
+ del.onclick=()=>{if(confirm('Remove this entry?')){commit(true);update.submit()}};
+ editor.showModal();editor.scrollTop=0;
+}
+</script>{% endif %}
+{% endblock %}
